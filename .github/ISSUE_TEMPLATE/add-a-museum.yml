@@ -1,0 +1,57 @@
+name: Add a museum or collection
+description: Your museum, library or archive publishes its collection data openly and you'd like it in art-index.
+title: "Add: <collection name>"
+labels: ["new source"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! art-index merges open collection data into one searchable file, rebuilt every month.
+        Fill in what you can; you don't need to write any code. We'll write the reader and credit your institution.
+  - type: input
+    id: name
+    attributes:
+      label: Institution
+      placeholder: e.g. The Rijksmuseum, Amsterdam
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: Are you from this institution?
+      options:
+        - Yes, I work there
+        - No, I'm suggesting it
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where is the data?
+      description: Links to a bulk download (CSV, JSON, XML, a GitHub repo, a data dump) or an open API. A bulk download is best.
+      placeholder: https://…
+    validations:
+      required: true
+  - type: input
+    id: licence
+    attributes:
+      label: Licence of the data
+      description: CC0 is ideal. Other open licences are fine; tell us which.
+      placeholder: CC0 1.0
+    validations:
+      required: true
+  - type: textarea
+    id: images
+    attributes:
+      label: Pictures
+      description: Does the data link to images of the works? Under what terms can they be shown (public domain, CC BY, non-commercial, IIIF)?
+  - type: input
+    id: size
+    attributes:
+      label: About how many works?
+      placeholder: e.g. 40,000
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: How often the data is updated, a contact for questions, fields we should know about.

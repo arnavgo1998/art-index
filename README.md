@@ -162,6 +162,14 @@ Open it with Python, R, DuckDB, [Datasette](https://datasette.io) or DB Browser 
 
 </details>
 
+## Add your museum
+
+**art-index grows one collection at a time, and anyone can add one.**
+
+- **Museums, libraries and archives:** if you publish your collection data openly, [open an "Add a museum" request](https://github.com/arnavgo1998/art-index/issues/new?template=add-a-museum.yml). Tell us where the data lives and its licence; no code needed. We'll write the reader, credit you, and your collection joins the next monthly build.
+- **Developers:** each museum is one short reader in `sources.py`. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to write one, test it and send a pull request.
+- **Everyone else:** know a collection that should be here? Suggest it with the same form.
+
 <details>
 <summary><b>Building it yourself, or adding a museum</b></summary>
 

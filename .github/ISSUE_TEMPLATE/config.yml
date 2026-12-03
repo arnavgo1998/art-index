@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: How to add a museum yourself (pull request)
+    url: https://github.com/arnavgo1998/art-index/blob/main/CONTRIBUTING.md
+    about: Write the reader for a new source in sources.py.
