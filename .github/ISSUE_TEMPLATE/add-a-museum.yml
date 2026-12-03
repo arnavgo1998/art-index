@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you! art-index merges open collection data into one searchable file, rebuilt every month.
+        Thank you! art-index merges open collection data into one searchable file, refreshed every year and whenever a collection is added.
         Fill in what you can; you don't need to write any code. We'll write the reader and credit your institution.
   - type: input
     id: name

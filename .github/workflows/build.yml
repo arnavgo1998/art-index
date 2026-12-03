@@ -1,17 +1,87 @@
 name: Build the index
 
-# Rebuilds the index from every museum's latest open data on the 2nd of each month
-# and publishes it as a release. Run it by hand from the Actions tab any time.
+# Rebuilds the index from every museum's open data once a year (2 January) and publishes it
+# as a release. Run it by hand from the Actions tab any time, for example after adding a museum.
+#
+# Most museums hand over their whole catalogue as one file, so they are downloaded fresh on
+# every run. The V&A and the Library of Congress can only be read page by page, which takes
+# hours, so their catalogues are downloaded in jobs of their own, kept in the
+# "catalogue-cache" release, and reused for a year.
 on:
   schedule:
-    - cron: "23 4 2 * *"
+    - cron: "23 4 2 1 *"
   workflow_dispatch:
+    inputs:
+      refresh_slow:
+        description: "Download the V&A and Library of Congress again even if the saved copy is under a year old"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
+  slow:
+    name: Download ${{ matrix.source }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [vam, loc]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SRC: ${{ matrix.source }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Reuse the saved catalogue if it is under a year old
+        id: cache
+        run: |
+          mkdir -p data/raw
+          fresh=false
+          if [ "${{ github.event_name }}" != "schedule" ] && [ "${{ github.event.inputs.refresh_slow }}" != "true" ] \
+             && gh release download catalogue-cache -p "$SRC.jsonl.gz" -p "$SRC.complete" -D data/raw 2>/dev/null; then
+            saved="$(cat "data/raw/$SRC.complete")"
+            age=$(( ( $(date -u +%s) - $(date -u -d "$saved" +%s) ) / 86400 ))
+            echo "saved copy from $saved ($age days old)"
+            if [ "$age" -lt 365 ]; then fresh=true; gunzip -f "data/raw/$SRC.jsonl.gz"; fi
+          fi
+          echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
+
+      - name: Download the catalogue page by page
+        if: steps.cache.outputs.fresh != 'true'
+        env:
+          ART_INDEX_FETCH_HOURS: "5.5"
+        run: |
+          rm -f "data/raw/$SRC.complete"
+          python3 build_index.py --fetch-only --only "$SRC"
+
+      - name: Save it for next time (only if it finished)
+        if: steps.cache.outputs.fresh != 'true'
+        run: |
+          if [ -f "data/raw/$SRC.complete" ]; then
+            gh release view catalogue-cache >/dev/null 2>&1 || \
+              gh release create catalogue-cache --title "Saved catalogues (V&A, Library of Congress)" \
+                --notes "Downloads of the page-by-page sources, reused by the build for a year." --latest=false
+            gzip -kf "data/raw/$SRC.jsonl"
+            gh release upload catalogue-cache "data/raw/$SRC.jsonl.gz" "data/raw/$SRC.complete" --clobber
+          else
+            echo "Stopped at the time limit: using what was downloaded, not saving it."
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-${{ matrix.source }}
+          path: data/raw/${{ matrix.source }}.jsonl
+          retention-days: 3
+
   build:
+    needs: slow
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
@@ -21,8 +91,18 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Download every museum's data and build
-        run: python3 build_index.py
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: raw-*
+          path: data/raw
+          merge-multiple: true
+
+      - name: Download every other museum's data and build
+        run: |
+          ls -la data/raw || true
+          # The V&A and Library of Congress come from the jobs above; if one failed it is
+          # reported as failed in build-report.md rather than downloaded again here.
+          python3 build_index.py --cached vam,loc
 
       - name: Publish the release
         env:
@@ -33,15 +113,17 @@ jobs:
           gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$tag" art-index.sqlite.gz art-index-pictures.sqlite.gz build-report.md \
             --title "Art index, $tag" --notes-file build-report.md --latest
-          # keep the three newest builds
-          gh release list --limit 100 --json tagName,createdAt --jq 'sort_by(.createdAt) | reverse | .[3:][].tagName' \
+          # keep the three newest builds (the saved catalogues are kept separately)
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName != "catalogue-cache")] | sort_by(.createdAt) | reverse | .[3:][].tagName' \
             | xargs -r -n1 gh release delete --yes --cleanup-tag
 
-      - name: Commit this month's numbers
+      - name: Commit the numbers
         run: |
           git config user.name "art-index-bot"
           git config user.email "art-index-bot@users.noreply.github.com"
           git add build-report.md
           git diff --cached --quiet && exit 0
           git commit -m "Build report $(date -u +%Y-%m-%d)"
+          git pull --rebase -q
           git push

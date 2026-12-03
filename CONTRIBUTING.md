@@ -8,7 +8,7 @@ Open an issue with the **[Add a museum or collection](https://github.com/arnavgo
 
 What works best, in order:
 
-1. **A bulk download**: a CSV, JSON or XML file, or a GitHub repository, refreshed now and then. The Met, MoMA and the National Gallery of Art all do this.
+1. **A bulk download**: a CSV, JSON or XML file, or a GitHub repository, refreshed now and then (art-index refreshes everything once a year). The Met, MoMA and the National Gallery of Art all do this.
 2. **A data dump** of an API (one big archive), like the Art Institute of Chicago's.
 3. **An open API** that can page through everything without a key, like SMK's or the V&A's.
 
@@ -41,7 +41,7 @@ python3 build_index.py --only mymuseum      # builds just your source
 python3 tools/check_source.py               # counts, samples, and whether picture links load
 ```
 
-Or run the **Test sources** action on your fork. Open the pull request when it builds. The next monthly build includes it.
+Or run the **Test sources** action on your fork. Open the pull request when it builds. Once it's merged, the maintainer runs the build and your collection is in the next release.
 
 ## Ground rules
 

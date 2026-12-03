@@ -565,10 +565,12 @@ def vam_fetch(download):
         yield from slices(lo, mid)
         yield from slices(mid + 1, hi)
 
+    late = False
     with open(tmp, "w", encoding="utf-8") as f:
         for lo, hi, n in slices(-3000, 2030):
             for page in range(1, min(100, (n + 99) // 100) + 1):
                 if time.time() > DEADLINE:
+                    late = True
                     break
                 data = _vam_get({**base, "year_made_from": lo, "year_made_to": hi, "page": page})
                 for it in data.get("records") or []:
@@ -578,7 +580,9 @@ def vam_fetch(download):
                     f.write(json.dumps(it, ensure_ascii=False) + "\n")
                 time.sleep(0.15)
     os.replace(tmp, out)
-    print(f"    vam: {len(seen):,} records", flush=True)
+    if not late:
+        (RAW / "vam.complete").write_text(time.strftime("%Y-%m-%d"))
+    print(f"    vam: {len(seen):,} records{' (stopped at the time limit)' if late else ''}", flush=True)
 
 
 def vam():
@@ -602,8 +606,9 @@ def vam():
 LOC = "https://www.loc.gov/photos/"
 
 
-# Page-by-page APIs stop here so the monthly build finishes inside GitHub's six-hour limit.
-DEADLINE = time.time() + 4.5 * 3600
+# Page-by-page APIs stop here so their download job ends inside GitHub's six-hour limit.
+# A download that finishes in time leaves a "<id>.complete" marker and is reused for a year.
+DEADLINE = time.time() + float(os.environ.get("ART_INDEX_FETCH_HOURS", "5.5")) * 3600
 
 
 def _loc_get(params):
@@ -638,6 +643,7 @@ def loc_fetch(download):
         mid = (lo + hi) // 2
         return slices(lo, mid) + slices(mid + 1, hi)
 
+    late = []
     plan = [None] + slices(1400, 2030)
     print(f"    loc: {len(plan)} slices", flush=True)
 
@@ -648,6 +654,7 @@ def loc_fetch(download):
             for page in range(1, 101):
                 if time.time() > DEADLINE:
                     print(f"    loc slice {sl} stopped at the time limit", flush=True)
+                    late.append(sl)
                     break
                 params = {"c": 1000, "sp": page}
                 if sl:
@@ -679,6 +686,8 @@ def loc_fetch(download):
                     n += 1
             part.unlink()
     os.replace(RAW / "loc.part", RAW / "loc.jsonl")
+    if not late:
+        (RAW / "loc.complete").write_text(time.strftime("%Y-%m-%d"))
     print(f"    loc: {n:,} unique records ({got:,} fetched)", flush=True)
 
 

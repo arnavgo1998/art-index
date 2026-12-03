@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Search about two million artworks from 21 museums, offline. Python standard library only.
 
-  python3 art.py get                                   # download the latest index (once a month)
+  python3 art.py get                                   # download the latest index (refreshed yearly)
   python3 art.py get --pictures                        # or the smaller edition: works with pictures only
   python3 art.py search "storm bridge"                 # ranked results
   python3 art.py search "debtors prison" --pd --images --from 1600 --to 1800

@@ -3,11 +3,11 @@
 <p align="center">
   <b>Two million artworks from 21 museums, in one file you can search on your own laptop.</b><br>
   The Met, MoMA, the National Gallery of Art, the Smithsonian, Cleveland, the Fitzwilliam, Tate and more,<br>
-  merged from their open data and rebuilt every month.
+  merged from their open data and refreshed every year.
 </p>
 
 <p align="center">
-  <a href="https://github.com/arnavgo1998/art-index/actions/workflows/build.yml"><img alt="Monthly build" src="https://github.com/arnavgo1998/art-index/actions/workflows/build.yml/badge.svg"></a>
+  <a href="https://github.com/arnavgo1998/art-index/actions/workflows/build.yml"><img alt="Yearly build" src="https://github.com/arnavgo1998/art-index/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://github.com/arnavgo1998/art-index/releases/latest"><img alt="Latest index" src="https://img.shields.io/github/v/release/arnavgo1998/art-index?label=latest%20index&color=e96a28"></a>
   <img alt="Python 3.8+, no dependencies" src="https://img.shields.io/badge/python-3.8%2B%20·%20no%20dependencies-3c4590">
   <img alt="Data: the museums' open data, mostly CC0" src="https://img.shields.io/badge/data-mostly%20CC0-6b8f71">
@@ -28,7 +28,7 @@ Think of it as every museum's card catalogue, merged into one drawer you can car
 | | |
 |---|---|
 | **1,956,857** artworks | **924,736** with a picture you can download |
-| **21** museums in the US, UK, Finland and Hong Kong | rebuilt automatically **on the 2nd of every month** |
+| **21** museums in the US, UK, Finland and Hong Kong | refreshed automatically **every January**, and whenever a museum is added |
 | **one** SQLite file | **zero** dependencies beyond Python |
 
 ## How I use it
@@ -129,15 +129,15 @@ Queries use [SQLite FTS5 syntax](https://www.sqlite.org/fts5.html#full_text_quer
 | `hmsg` | Smithsonian: Hirshhorn Museum and Sculpture Garden |
 | `nmafa` | Smithsonian: National Museum of African Art |
 
-Exact counts for this month are in [`build-report.md`](build-report.md).
+Exact counts for the latest build are in [`build-report.md`](build-report.md).
 
 </details>
 
 ## How it works
 
-<p align="center"><img src="docs/how-it-works.png" alt="21 museums' open data, then a monthly build that reads each format into one SQLite file, then you search it with art.py" width="100%"></p>
+<p align="center"><img src="docs/how-it-works.png" alt="21 museums' open data, then a yearly build that reads each format into one SQLite file, then you search it with art.py" width="100%"></p>
 
-Each museum publishes its data its own way: one big spreadsheet, a cloud bucket, a folder of 200,000 small files. `sources.py` holds a short reader for each, which turns every record into the same 23 fields. `build_index.py` puts them all into SQLite with a full-text search index. A GitHub Action runs it on the 2nd of every month and publishes two files as a [release](https://github.com/arnavgo1998/art-index/releases/latest):
+Each museum publishes its data its own way: one big spreadsheet, a cloud bucket, a folder of 200,000 small files. `sources.py` holds a short reader for each, which turns every record into the same 23 fields. `build_index.py` puts them all into SQLite with a full-text search index. A GitHub Action runs it every January (and by hand whenever a museum is added) and publishes two files as a [release](https://github.com/arnavgo1998/art-index/releases/latest):
 
 - **`art-index-pictures.sqlite.gz`** (about 230 MB, `art.py get --pictures`): works with a downloadable picture. Best for finding images.
 - **`art-index.sqlite.gz`** (about 450 MB, `art.py get`): everything, including works with no picture online.
@@ -166,7 +166,7 @@ Open it with Python, R, DuckDB, [Datasette](https://datasette.io) or DB Browser 
 
 **art-index grows one collection at a time, and anyone can add one.**
 
-- **Museums, libraries and archives:** if you publish your collection data openly, [open an "Add a museum" request](https://github.com/arnavgo1998/art-index/issues/new?template=add-a-museum.yml). Tell us where the data lives and its licence; no code needed. We'll write the reader, credit you, and your collection joins the next monthly build.
+- **Museums, libraries and archives:** if you publish your collection data openly, [open an "Add a museum" request](https://github.com/arnavgo1998/art-index/issues/new?template=add-a-museum.yml). Tell us where the data lives and its licence; no code needed. We'll write the reader, credit you, and your collection joins the index as soon as its reader is in.
 - **Developers:** each museum is one short reader in `sources.py`. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to write one, test it and send a pull request.
 - **Everyone else:** know a collection that should be here? Suggest it with the same form.
 

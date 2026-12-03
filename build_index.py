@@ -152,7 +152,7 @@ def build(sources, do_fetch):
                 fetch_errors[src["id"]] = e
 
         with ThreadPoolExecutor(max_workers=8) as pool:
-            list(pool.map(get, sources))
+            list(pool.map(get, [s for s in sources if not s.get("skip_fetch")]))
     for src in sources:
         t0, status = time.time(), "ok"
         try:
@@ -213,11 +213,25 @@ def build(sources, do_fetch):
     return report
 
 
+def arg(name):
+    if name in sys.argv:
+        return sys.argv[sys.argv.index(name) + 1]
+    return next((a.split("=", 1)[1] for a in sys.argv if a.startswith(name + "=")), None)
+
+
 if __name__ == "__main__":
-    only = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--only=")), None)
-    if "--only" in sys.argv:
-        only = sys.argv[sys.argv.index("--only") + 1]
+    only = arg("--only")
     chosen = [s for s in SOURCES if not only or s["id"] in only.split(",")]
+    if "--fetch-only" in sys.argv:
+        # Used by the yearly workflow to download the slow, page-by-page sources in their own jobs.
+        for s in chosen:
+            fetch(s)
+        sys.exit(0)
+    # --cached vam,loc: those sources' downloads are already in data/raw, so don't fetch them again.
+    cached = set((arg("--cached") or "").split(",")) - {""}
+    for s in chosen:
+        if s["id"] in cached:
+            s["skip_fetch"] = True
     rep = build(chosen, "--no-fetch" not in sys.argv)
     if all(n == 0 for _, n, _, _ in rep):
         sys.exit("nothing built")
