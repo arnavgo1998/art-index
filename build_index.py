@@ -97,7 +97,7 @@ def fetch(src):
 
 
 PICS = HERE / "art-index-pictures.sqlite"
-HAS_PICTURE = "image_url IS NOT NULL OR iiif IS NOT NULL OR (museum = 'met' AND public_domain = 1) OR (museum = 'aic')"
+HAS_PICTURE = "image_url IS NOT NULL OR iiif IS NOT NULL OR (museum = 'met' AND public_domain = 1)"
 
 
 def make_pictures():

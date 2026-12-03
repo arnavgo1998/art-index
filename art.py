@@ -130,6 +130,8 @@ def cmd_show(a):
 
 def image_url(r, size):
     uid, museum, oid, url, iiif = r
+    if iiif and museum == "aic":
+        return f"{iiif}/full/{min(size, 843)},/0/default.jpg"   # Chicago serves 843 px to everyone
     if iiif:
         return f"{iiif}/full/!{size},{size}/0/default.jpg"
     if museum == "met":

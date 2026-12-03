@@ -7,6 +7,10 @@ skipped and reported; the rest of the index still builds.
 """
 import csv
 import glob
+import tarfile
+import time
+import urllib.parse
+import urllib.request
 import gzip
 import html
 import json
@@ -365,6 +369,360 @@ def fitz():
                   page_url=r["URI"] or None)
 
 
+# ---- Art Institute of Chicago, full dump (replaces the light file when it can be fetched) -------
+def aic_fetch(download):
+    try:
+        download("https://artic-api-data.s3.amazonaws.com/artic-api-data.tar.bz2", RAW / "aic_dump.tar.bz2")
+    except Exception as e:  # noqa: BLE001
+        print(f"    full Chicago dump unavailable ({e}); using the light file", flush=True)
+    download(f"{GH}/art-institute-of-chicago/api-data/main/getting-started/allArtworks.jsonl", RAW / "aic.jsonl")
+
+
+def aic_full():
+    dump = RAW / "aic_dump.tar.bz2"
+    if not dump.exists():
+        yield from aic()
+        return
+    with tarfile.open(dump, "r|bz2") as tar:
+        for m in tar:
+            if not (m.isfile() and "/artworks/" in m.name and m.name.endswith(".json")):
+                continue
+            try:
+                d = json.load(tar.extractfile(m))
+            except ValueError:
+                continue
+            d = d.get("data", d) if isinstance(d, dict) else None
+            if not isinstance(d, dict) or d.get("id") is None:
+                continue
+            iid = d.get("image_id")
+            iiif = f"https://www.artic.edu/iiif/2/{iid}" if iid else None
+            alt = ((d.get("thumbnail") or {}).get("alt_text")) if isinstance(d.get("thumbnail"), dict) else None
+            desc = " ".join(x for x in (clean(d.get("short_description")), clean(d.get("description")), clean(alt)) if x)
+            tags = [*(d.get("subject_titles") or []), *(d.get("style_titles") or []), *(d.get("theme_titles") or [])]
+            yield rec(uid=f"aic:{d['id']}", museum="aic", object_id=str(d.get("main_reference_number") or d["id"]),
+                      title=clean(d.get("title")), artist=clean((d.get("artist_title") or "")),
+                      artist_bio=clean(d.get("artist_display")), date=clean(d.get("date_display")),
+                      year_from=num(d.get("date_start")), year_to=num(d.get("date_end")),
+                      culture=clean(d.get("place_of_origin")),
+                      kind=clean(d.get("artwork_type_title") or d.get("classification_title")),
+                      medium=clean(d.get("medium_display")), department=clean(d.get("department_title")),
+                      tags=clean(", ".join(t for t in tags if t)), description=desc[:3000] or None,
+                      public_domain=1 if d.get("is_public_domain") else 0, highlight=1 if d.get("is_boosted") else 0,
+                      iiif=iiif, image_url=f"{iiif}/full/843,/0/default.jpg" if iiif else None,
+                      page_url=f"https://www.artic.edu/artworks/{d['id']}", credit=clean(d.get("credit_line")))
+
+
+# ---- Rijksmuseum (2020 open-data snapshot) ----------------------------------------------------
+RIJKS_KINDS = {"prent": "print", "foto": "photograph", "tekening": "drawing", "schetsboekblad": "sketchbook page",
+               "fotomechanische afdruk": "photomechanical print", "ex libris": "bookplate", "stereofoto": "stereograph",
+               "modeprent": "fashion print", "albumblad": "album leaf", "schilderij": "painting", "boek": "book",
+               "beeldhouwwerk": "sculpture", "munt": "coin", "penning": "medal", "kaart": "map", "prentbriefkaart": "postcard",
+               "miniatuur": "miniature", "meubel": "furniture", "textiel": "textile", "vaas": "vase", "schotel": "dish",
+               "bord": "plate", "tegel": "tile", "sieraad": "jewellery", "kostuum": "costume", "affiche": "poster",
+               "aquarel": "watercolour", "pastel": "pastel", "glas": "glass", "beker": "cup", "kom": "bowl"}
+
+
+def rijks():
+    import zipfile
+    with zipfile.ZipFile(RAW / "rijks_csv.zip") as z:
+        name = next(n for n in z.namelist() if n.endswith(".csv"))
+        with z.open(name) as raw:
+            import io
+            for r in csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8-sig", newline="")):
+                inv = r.get("objectInventoryNumber")
+                if not inv:
+                    continue
+                dutch = (r.get("objectType[1]") or "").strip()
+                img = (r.get("objectImage") or "").strip()
+                if img.endswith("=s0"):
+                    img = img[:-3] + "=s2400"
+                creator = (r.get("objectCreator[1]") or "").strip()
+                yield rec(uid=f"rijks:{inv}", museum="rijks", object_id=inv, title=clean(r.get("objectTitle[1]")),
+                          artist=None if creator in ("", "anonymous") else clean(creator),
+                          date=clean(r.get("objectCreationDate[1]")), culture="Netherlands",
+                          kind=RIJKS_KINDS.get(dutch, dutch) or None, tags=clean(dutch),
+                          public_domain=1 if img else None, image_url=img or None,
+                          page_url=r.get("objectPersistentIdentifier") or None)
+
+
+# ---- New York Public Library (public-domain release) ---------------------------------------------
+def nypl():
+    for i in (1, 2, 3, 4):
+        path = RAW / f"nypl_{i}.ndjson"
+        if not path.exists():
+            continue
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                d = json.loads(line)
+                makers = [c.get("contributorName") for c in d.get("contributor") or [] if c.get("contributorName")]
+                notes = [n.get("text") for n in d.get("note") or [] if n.get("type") != "citation/reference" and n.get("text")]
+                subj = [s.get("text") for k in ("subjectTopical", "subjectName", "subjectGeographic", "subjectTemporal")
+                        for s in d.get(k) or [] if s.get("text")]
+                caps = d.get("captures") or []
+
+                def txt(v):
+                    return [x.get("text") or x.get("title") or "" if isinstance(x, dict) else str(x) for x in (v or [])]
+                yield rec(uid=f"nypl:{d['UUID']}", museum="nypl", object_id=d["UUID"], title=clean(d.get("title")),
+                          artist=clean("; ".join(makers[:3])), date=clean(", ".join(t for t in txt(d.get("date")) if t)),
+                          year_from=num(d.get("dateStart")), year_to=num(d.get("dateEnd")) or num(d.get("dateStart")),
+                          kind=clean(", ".join(t for t in txt(d.get("genre")) + txt(d.get("resourceType")) if t)[:120]),
+                          medium=clean(", ".join(t for t in txt(d.get("physicalDescriptionForm")) if t)),
+                          department=clean(d.get("collectionTitle")), tags=clean(", ".join(subj)[:1500]),
+                          description=clean(" ".join(t for t in txt(d.get("description")) + notes if t), 3000),
+                          public_domain=1, image_url=caps[0].replace("http://", "https://") if caps else None,
+                          page_url=(d.get("digitalCollectionsURL") or "").replace("http://", "https://") or None)
+
+
+# ---- SMK, National Gallery of Denmark (open API) ------------------------------------------------------
+def smk_fetch(download):
+    out = RAW / "smk.jsonl"
+    tmp = RAW / "smk.part"
+    offset, rows, total = 0, 2000, None
+    with open(tmp, "w", encoding="utf-8") as f:
+        while total is None or offset < total:
+            url = f"https://api.smk.dk/api/v1/art/search/?keys=*&offset={offset}&rows={rows}&lang=en"
+            for attempt in range(4):
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "art-index"}), timeout=180) as r:
+                        page = json.load(r)
+                    break
+                except Exception as e:  # noqa: BLE001
+                    if attempt == 3:
+                        raise
+                    print(f"    smk retry {offset}: {e}", flush=True)
+                    time.sleep(10)
+            total = page.get("found", 0)
+            items = page.get("items") or []
+            if not items:
+                print(f"    smk stopped at offset {offset} of {total}", flush=True)
+                break
+            for it in items:
+                f.write(json.dumps(it, ensure_ascii=False) + "\n")
+            offset += len(items)
+            time.sleep(0.3)
+    os.replace(tmp, out)
+
+
+def smk():
+    with open(RAW / "smk.jsonl", encoding="utf-8") as f:
+        for line in f:
+            d = json.loads(line)
+            titles = d.get("titles") or []
+            title = next((t.get("title") for t in titles if t.get("language") == "engelsk"), None) or \
+                (titles[0].get("title") if titles else None)
+            makers = [p.get("creator") for p in d.get("production") or [] if p.get("creator")]
+            dates = d.get("production_date") or []
+            yfrom = num((dates[0].get("start") or "")[:4]) if dates else None
+            yto = num((dates[0].get("end") or "")[:4]) if dates else None
+            iiif = d.get("image_iiif_id")
+            yield rec(uid=f"smk:{d.get('object_number')}", museum="smk", object_id=d.get("object_number"),
+                      title=clean(title), artist=clean("; ".join(makers)),
+                      date=clean(dates[0].get("period")) if dates else None, year_from=yfrom, year_to=yto,
+                      culture=clean("; ".join(p.get("creator_nationality") or "" for p in d.get("production") or [] if p.get("creator_nationality"))),
+                      kind=clean(", ".join(o.get("name") for o in d.get("object_names") or [] if o.get("name"))),
+                      medium=clean(", ".join(d.get("techniques") or [])),
+                      public_domain=1 if d.get("public_domain") else 0,
+                      iiif=iiif, image_url=d.get("image_thumbnail") if d.get("has_image") else None,
+                      image_w=num(d.get("image_width")), image_h=num(d.get("image_height")),
+                      page_url=d.get("frontend_url"), credit="SMK, National Gallery of Denmark")
+
+
+# ---- Victoria and Albert Museum (open API, works with images) ---------------------------------------
+VAM = "https://api.vam.ac.uk/v2/objects/search"
+
+
+def _vam_get(params):
+    url = VAM + "?" + urllib.parse.urlencode(params)
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "art-index"}), timeout=120) as r:
+                return json.load(r)
+        except Exception as e:  # noqa: BLE001
+            if attempt == 4:
+                raise
+            time.sleep(5 * (attempt + 1))
+
+
+def vam_fetch(download):
+    """The API serves at most 10,000 results per query, so split by year until each slice fits."""
+    out, tmp = RAW / "vam.jsonl", RAW / "vam.part"
+    base = {"images_exist": 1, "page_size": 100}
+    seen = set()
+
+    def count(lo, hi):
+        return _vam_get({**base, "page_size": 1, "year_made_from": lo, "year_made_to": hi})["info"]["record_count"]
+
+    def slices(lo, hi):
+        n = count(lo, hi)
+        if n == 0:
+            return
+        if n <= 10000 or lo >= hi:
+            yield lo, hi, n
+            return
+        mid = (lo + hi) // 2
+        yield from slices(lo, mid)
+        yield from slices(mid + 1, hi)
+
+    with open(tmp, "w", encoding="utf-8") as f:
+        for lo, hi, n in slices(-3000, 2030):
+            for page in range(1, min(100, (n + 99) // 100) + 1):
+                data = _vam_get({**base, "year_made_from": lo, "year_made_to": hi, "page": page})
+                for it in data.get("records") or []:
+                    if it.get("systemNumber") in seen:
+                        continue
+                    seen.add(it.get("systemNumber"))
+                    f.write(json.dumps(it, ensure_ascii=False) + "\n")
+                time.sleep(0.15)
+    os.replace(tmp, out)
+    print(f"    vam: {len(seen):,} records", flush=True)
+
+
+def vam():
+    with open(RAW / "vam.jsonl", encoding="utf-8") as f:
+        for line in f:
+            d = json.loads(line)
+            sn = d.get("systemNumber")
+            maker = (d.get("_primaryMaker") or {}).get("name")
+            imgs = d.get("_images") or {}
+            iiif = (imgs.get("_iiif_image_base_url") or "").rstrip("/") or None
+            yield rec(uid=f"vam:{sn}", museum="vam", object_id=d.get("accessionNumber") or sn,
+                      title=clean(d.get("_primaryTitle")) or clean(d.get("objectType")),
+                      artist=None if (maker or "").lower() in ("", "unknown") else clean(maker),
+                      date=clean(d.get("_primaryDate")), culture=clean(d.get("_primaryPlace")),
+                      kind=clean(d.get("objectType")), iiif=iiif,
+                      image_url=f"{iiif}/full/!1600,1600/0/default.jpg" if iiif else imgs.get("_primary_thumbnail"),
+                      page_url=f"https://collections.vam.ac.uk/item/{sn}/", credit="Victoria and Albert Museum, London")
+
+
+# ---- Library of Congress (photos, prints and drawings, open API) ---------------------------------------
+LOC = "https://www.loc.gov/photos/"
+
+
+def loc_fetch(download):
+    out, tmp = RAW / "loc.jsonl", RAW / "loc.part"
+    page, n, cap = 1, 0, 400
+    with open(tmp, "w", encoding="utf-8") as f:
+        while page <= cap:
+            url = f"{LOC}?fo=json&c=1000&sp={page}&fa=online-format:image&at=results,pagination"
+            data = None
+            for attempt in range(5):
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "art-index"}), timeout=180) as r:
+                        data = json.load(r)
+                    break
+                except Exception as e:  # noqa: BLE001
+                    if attempt == 4:
+                        print(f"    loc stopped at page {page}: {e}", flush=True)
+                    time.sleep(15 * (attempt + 1))
+            if not data or not data.get("results"):
+                break
+            for it in data["results"]:
+                f.write(json.dumps(it, ensure_ascii=False) + "\n")
+                n += 1
+            if not (data.get("pagination") or {}).get("next"):
+                break
+            page += 1
+            time.sleep(3)
+    os.replace(tmp, out)
+    print(f"    loc: {n:,} records over {page} pages", flush=True)
+
+
+def loc():
+    with open(RAW / "loc.jsonl", encoding="utf-8") as f:
+        for line in f:
+            d = json.loads(line)
+            url = d.get("url") or d.get("id") or ""
+            imgs = d.get("image_url") or []
+            big = next((u for u in reversed(imgs) if u), None)
+            item = d.get("item") or {}
+            restricted = d.get("access_restricted")
+            yield rec(uid=f"loc:{url.rstrip('/').split('/')[-1]}", museum="loc", object_id=url.rstrip("/").split("/")[-1],
+                      title=clean(d.get("title")), artist=clean("; ".join((d.get("contributor") or [])[:3])),
+                      date=clean(d.get("date")), kind=clean(", ".join(d.get("original_format") or [])),
+                      medium=clean("; ".join(item.get("medium") or [])) if isinstance(item.get("medium"), list) else clean(item.get("medium")),
+                      department=clean(", ".join((d.get("partof") or [])[:2])) if isinstance(d.get("partof"), list) else None,
+                      tags=clean(", ".join(d.get("subject") or [])[:1500]),
+                      description=clean(" ".join(d.get("description") or []), 3000) if isinstance(d.get("description"), list) else clean(d.get("description"), 3000),
+                      public_domain=None, image_url=(big.split("#")[0] if big else None),
+                      page_url=url or None, credit="Library of Congress, Prints and Photographs Division")
+
+
+# ---- Wikidata: paintings with a picture, from collections worldwide ---------------------------------------
+WD_QUERY = """
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?item ?title ?creator ?inception ?collection ?country ?image WHERE {
+  ?item wdt:P31 wd:Q3305213 ; wdt:P18 ?image .
+  OPTIONAL { ?item rdfs:label ?title FILTER (LANG(?title) = "en") }
+  OPTIONAL { ?item wdt:P170 ?c . ?c rdfs:label ?creator FILTER (LANG(?creator) = "en") }
+  OPTIONAL { ?item wdt:P571 ?inception }
+  OPTIONAL { ?item wdt:P195 ?col . ?col rdfs:label ?collection FILTER (LANG(?collection) = "en") }
+  OPTIONAL { ?item wdt:P17 ?cn . ?cn rdfs:label ?country FILTER (LANG(?country) = "en") }
+}"""
+# Collections already in art-index from the museums' own data: skip their Wikidata copies.
+WD_SKIP = ("Metropolitan Museum of Art", "National Gallery of Art", "Art Institute of Chicago", "Cleveland Museum of Art",
+           "Rijksmuseum", "Museum of Modern Art", "Tate", "National Gallery of Denmark", "Statens Museum for Kunst",
+           "Walters Art Museum", "Minneapolis Institute of Art", "Fitzwilliam Museum", "Whitney Museum",
+           "Smithsonian American Art Museum", "Freer Gallery", "Hirshhorn", "Victoria and Albert Museum",
+           "Ateneum", "Finnish National Gallery", "Sinebrychoff", "Kiasma", "Williams College Museum of Art",
+           "Cooper Hewitt", "New York Public Library")
+
+
+def wikidata_fetch(download):
+    q = urllib.parse.urlencode({"query": WD_QUERY})
+    for url in (f"https://qlever.cs.uni-freiburg.de/api/wikidata?{q}", f"https://query.wikidata.org/sparql?{q}"):
+        try:
+            req = urllib.request.Request(url, headers={"Accept": "text/tab-separated-values", "User-Agent": "art-index (github.com/arnavgo1998/art-index)"})
+            with urllib.request.urlopen(req, timeout=1800) as r, open(RAW / "wikidata.part", "wb") as f:
+                import shutil
+                shutil.copyfileobj(r, f, 1 << 20)
+            os.replace(RAW / "wikidata.part", RAW / "wikidata.tsv")
+            return
+        except Exception as e:  # noqa: BLE001
+            print(f"    wikidata endpoint failed ({url[:40]}…): {e}", flush=True)
+    raise RuntimeError("no Wikidata endpoint answered")
+
+
+def _wd(v):
+    v = (v or "").strip()
+    if v.startswith("<") and v.endswith(">"):
+        return v[1:-1]
+    m = re.match(r'^"(.*)"(?:@[\w-]+|\^\^<[^>]+>)?$', v, re.S)
+    return (m.group(1) if m else v).replace('\\"', '"')
+
+
+def wikidata():
+    items = {}
+    with open(RAW / "wikidata.tsv", encoding="utf-8") as f:
+        header = [h.strip().lstrip("?") for h in f.readline().rstrip("\n").split("\t")]
+        for line in f:
+            row = dict(zip(header, (_wd(x) for x in line.rstrip("\n").split("\t"))))
+            qid = row.get("item", "").rsplit("/", 1)[-1]
+            if not qid:
+                continue
+            it = items.setdefault(qid, {"title": row.get("title"), "creators": set(), "cols": set(), "countries": set(),
+                                        "date": row.get("inception"), "image": row.get("image")})
+            for k, field in (("creators", "creator"), ("cols", "collection"), ("countries", "country")):
+                if row.get(field):
+                    it[k].add(row[field])
+    for qid, it in items.items():
+        if any(s.lower() in c.lower() for c in it["cols"] for s in WD_SKIP):
+            continue
+        img = it["image"] or ""
+        if "Special:FilePath/" in img:
+            img = img.replace("http://", "https://") + "?width=1600"
+        year = num((it["date"] or "")[:5].lstrip("+")) if it["date"] else None
+        yield rec(uid=f"wikidata:{qid}", museum="wikidata", object_id=qid, title=clean(it["title"]),
+                  artist=clean("; ".join(sorted(it["creators"]))), date=str(year) if year else None,
+                  year_from=year, year_to=year, culture=clean("; ".join(sorted(it["countries"]))), kind="painting",
+                  department=clean("; ".join(sorted(it["cols"]))), image_url=img or None,
+                  page_url=f"https://www.wikidata.org/wiki/{qid}",
+                  credit=clean("; ".join(sorted(it["cols"]))) or "Wikidata / Wikimedia Commons")
+
+
 # ---- registry -------------------------------------------------------------------------------
 SOURCES = [
     dict(id="met", name="The Metropolitan Museum of Art", city="New York", repo="metmuseum/openaccess",
@@ -384,8 +742,8 @@ SOURCES = [
          fetch=si_fetch, parse=si,
          images="Direct links in the data (ids.si.edu); CC0 where marked."),
     dict(id="aic", name="Art Institute of Chicago", city="Chicago", repo="art-institute-of-chicago/api-data",
-         files={"aic.jsonl": f"{GH}/art-institute-of-chicago/api-data/main/getting-started/allArtworks.jsonl"},
-         parse=aic, images="Not in this file: title, artist and department only; images via AIC's IIIF API."),
+         fetch=aic_fetch, parse=aic_full,
+         images="IIIF links from the nightly full dump; public-domain works are CC0. Descriptions are CC BY."),
     dict(id="mia", name="Minneapolis Institute of Art", city="Minneapolis", repo="artsmia/collection",
          git="https://github.com/artsmia/collection", parse=mia, images="Not in the data; see the object page."),
     dict(id="whitney", name="Whitney Museum of American Art", city="New York", repo="whitneymuseum/open-access",
@@ -411,4 +769,19 @@ SOURCES = [
          files={"fitz_objects.csv.gz": f"{GH}/FitzwilliamMuseum/fitz-collection-raw-data/main/csv/objects.csv.gz",
                 "fitz_iiif.csv": f"{GH}/FitzwilliamMuseum/fitz-collection-raw-data/main/csv/iiif.csv"}, parse=fitz,
          images="IIIF links in the data; non-commercial use."),
+    dict(id="rijks", name="Rijksmuseum", city="Amsterdam", repo="Rijksmuseum/rijksmuseum.github.io",
+         files={"rijks_csv.zip": "https://github.com/Rijksmuseum/rijksmuseum.github.io/releases/download/1.0.0/202001-rma-csv-collection.zip"},
+         parse=rijks, images="Direct links in the data (2020 open-data snapshot); public domain."),
+    dict(id="nypl", name="The New York Public Library", city="New York", repo="NYPL-publicdomain/data-and-utilities",
+         files={f"nypl_{i}.ndjson": f"{GH}/NYPL-publicdomain/data-and-utilities/master/items/pd_items_{i}.ndjson" for i in (1, 2, 3, 4)},
+         parse=nypl, images="Direct links in the data; all public domain (the 2016 release)."),
+    dict(id="smk", name="SMK, National Gallery of Denmark", city="Copenhagen", repo="api.smk.dk",
+         fetch=smk_fetch, parse=smk, images="IIIF links in the data; public-domain works are free to use."),
+    dict(id="vam", name="Victoria and Albert Museum", city="London", repo="api.vam.ac.uk",
+         fetch=vam_fetch, parse=vam, images="IIIF links in the data; non-commercial use (works with images only)."),
+    dict(id="loc", name="Library of Congress, Prints and Photographs", city="Washington", repo="loc.gov/photos",
+         fetch=loc_fetch, parse=loc, images="Direct links in the data; most items have no known restrictions."),
+    dict(id="wikidata", name="Wikidata: paintings in collections worldwide", city="Worldwide", repo="wikidata.org",
+         fetch=wikidata_fetch, parse=wikidata,
+         images="Wikimedia Commons links; most are public domain. Museums already in art-index are skipped."),
 ]
