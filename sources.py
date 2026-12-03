@@ -861,7 +861,8 @@ def _mds_flat(rec):
     walk((rec.get("@document") or {}).get("units"))
     adm = rec.get("@admin") or {}
     links = [v for vals in out.values() for v in vals if v.startswith("http")]
-    images = [v for v in links if _IMG.search(v)]
+    images = [v for v in out.get("current_reproduction_location", []) if _IMG.search(v)] or \
+        [v for v in links if _IMG.search(v)]
     pages = [v for v in links if v not in images and "creativecommons" not in v and "licen" not in v.lower()]
     pick = lambda k, n=3: "; ".join(dict.fromkeys(out.get(k, [])[:n])) or None
     return {
@@ -944,8 +945,8 @@ def mds():
             if mm:
                 iiif = mm.group(1)
                 img = f"{iiif}/full/!1600,1600/0/default.jpg"
-            y0 = num((d.get("earliest") or "")[:4].lstrip("-")) if d.get("earliest") else None
-            y1 = num((d.get("latest") or "")[:4]) if d.get("latest") else None
+            year = lambda v: num(re.search(r"\d{3,4}", v).group(0)) if v and re.search(r"\d{3,4}", v) else None
+            y0, y1 = year(d.get("earliest")), year(d.get("latest"))
             r = rec(uid=f"{code}:{oid}", museum=code, object_id=str(oid), title=clean(d.get("title")) or clean(d.get("name")),
                     artist=clean(d.get("person")), date=clean(d.get("date")) or (str(y0) if y0 else None),
                     culture=clean(d.get("place")), kind=clean(d.get("name")),
