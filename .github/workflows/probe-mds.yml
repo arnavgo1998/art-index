@@ -1,0 +1,21 @@
+name: Probe the Museum Data Service
+
+# Shows what the MDS_TOKEN extract search returns (totals, museums, fields). Never prints the token.
+on:
+  workflow_dispatch:
+    inputs:
+      batches:
+        description: "How many batches to read"
+        default: "5"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - env:
+          MDS_TOKEN: ${{ secrets.MDS_TOKEN }}
+        run: python3 tools/mds_probe.py ${{ github.event.inputs.batches }}
