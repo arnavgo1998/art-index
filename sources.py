@@ -568,6 +568,8 @@ def vam_fetch(download):
     with open(tmp, "w", encoding="utf-8") as f:
         for lo, hi, n in slices(-3000, 2030):
             for page in range(1, min(100, (n + 99) // 100) + 1):
+                if time.time() > DEADLINE:
+                    break
                 data = _vam_get({**base, "year_made_from": lo, "year_made_to": hi, "page": page})
                 for it in data.get("records") or []:
                     if it.get("systemNumber") in seen:
@@ -600,33 +602,84 @@ def vam():
 LOC = "https://www.loc.gov/photos/"
 
 
+# Page-by-page APIs stop here so the monthly build finishes inside GitHub's six-hour limit.
+DEADLINE = time.time() + 4.5 * 3600
+
+
+def _loc_get(params):
+    url = LOC + "?" + urllib.parse.urlencode({"fo": "json", "fa": "online-format:image", "at": "results,pagination", **params})
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "art-index (github.com/arnavgo1998/art-index)"}),
+                                        timeout=240) as r:
+                return json.load(r)
+        except Exception as e:  # noqa: BLE001
+            if attempt == 4:
+                print(f"    loc gave up on {params}: {e}", flush=True)
+                return None
+            time.sleep(20 * (attempt + 1))
+
+
 def loc_fetch(download):
-    out, tmp = RAW / "loc.jsonl", RAW / "loc.part"
-    page, n, cap = 1, 0, 400
-    with open(tmp, "w", encoding="utf-8") as f:
-        while page <= cap:
-            url = f"{LOC}?fo=json&c=1000&sp={page}&fa=online-format:image&at=results,pagination"
-            data = None
-            for attempt in range(5):
-                try:
-                    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "art-index"}), timeout=180) as r:
-                        data = json.load(r)
+    """The API answers at most 100,000 results per question, so ask one stretch of years at a time
+    (plus one undated pass), four questions side by side."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def count(lo, hi):
+        d = _loc_get({"c": 1, "dates": f"{lo}/{hi}"})
+        return ((d or {}).get("pagination") or {}).get("of", 0)
+
+    def slices(lo, hi):
+        n = count(lo, hi)
+        if n == 0:
+            return []
+        if n <= 95000 or lo >= hi:
+            return [(lo, hi, n)]
+        mid = (lo + hi) // 2
+        return slices(lo, mid) + slices(mid + 1, hi)
+
+    plan = [None] + slices(1400, 2030)
+    print(f"    loc: {len(plan)} slices", flush=True)
+
+    def run(i, sl):
+        part = RAW / f"loc.part{i}"
+        got = 0
+        with open(part, "w", encoding="utf-8") as f:
+            for page in range(1, 101):
+                if time.time() > DEADLINE:
+                    print(f"    loc slice {sl} stopped at the time limit", flush=True)
                     break
-                except Exception as e:  # noqa: BLE001
-                    if attempt == 4:
-                        print(f"    loc stopped at page {page}: {e}", flush=True)
-                    time.sleep(15 * (attempt + 1))
-            if not data or not data.get("results"):
-                break
-            for it in data["results"]:
-                f.write(json.dumps(it, ensure_ascii=False) + "\n")
-                n += 1
-            if not (data.get("pagination") or {}).get("next"):
-                break
-            page += 1
-            time.sleep(3)
-    os.replace(tmp, out)
-    print(f"    loc: {n:,} records over {page} pages", flush=True)
+                params = {"c": 1000, "sp": page}
+                if sl:
+                    params["dates"] = f"{sl[0]}/{sl[1]}"
+                data = _loc_get(params)
+                if not data or not data.get("results"):
+                    break
+                for it in data["results"]:
+                    f.write(json.dumps(it, ensure_ascii=False) + "\n")
+                    got += 1
+                if not (data.get("pagination") or {}).get("next"):
+                    break
+                time.sleep(3)
+        return got
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        got = sum(pool.map(run, range(len(plan)), plan))
+    seen, n = set(), 0
+    with open(RAW / "loc.part", "w", encoding="utf-8") as out:
+        for i in range(len(plan)):
+            part = RAW / f"loc.part{i}"
+            with open(part, encoding="utf-8") as f:
+                for line in f:
+                    key = json.loads(line).get("id")
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    out.write(line)
+                    n += 1
+            part.unlink()
+    os.replace(RAW / "loc.part", RAW / "loc.jsonl")
+    print(f"    loc: {n:,} unique records ({got:,} fetched)", flush=True)
 
 
 def loc():
