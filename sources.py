@@ -442,7 +442,7 @@ def rijks():
                           date=clean(r.get("objectCreationDate[1]")), culture="Netherlands",
                           kind=RIJKS_KINDS.get(dutch, dutch) or None, tags=clean(dutch),
                           public_domain=1 if img else None, image_url=img or None,
-                          page_url=r.get("objectPersistentIdentifier") or None)
+                          page_url=(r.get("objectPersistentIdentifier") or "").replace("http://", "https://") or None)
 
 
 # ---- New York Public Library (public-domain release) ---------------------------------------------
@@ -714,7 +714,8 @@ def wikidata():
         img = it["image"] or ""
         if "Special:FilePath/" in img:
             img = img.replace("http://", "https://") + "?width=1600"
-        year = num((it["date"] or "")[:5].lstrip("+")) if it["date"] else None
+        m = re.match(r"\s*([+-]?\d{1,4})-", it["date"] or "")
+        year = int(m.group(1)) if m else None
         yield rec(uid=f"wikidata:{qid}", museum="wikidata", object_id=qid, title=clean(it["title"]),
                   artist=clean("; ".join(sorted(it["creators"]))), date=str(year) if year else None,
                   year_from=year, year_to=year, culture=clean("; ".join(sorted(it["countries"]))), kind="painting",

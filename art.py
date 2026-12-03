@@ -31,7 +31,7 @@ URL = f"https://github.com/{REPO}/releases/latest/download/art-index.sqlite.gz"
 PICS_URL = f"https://github.com/{REPO}/releases/latest/download/art-index-pictures.sqlite.gz"
 HERE = Path(__file__).resolve().parent
 DB = Path(__import__("os").environ.get("ART_INDEX_DB", HERE / "art-index.sqlite"))
-UA = {"User-Agent": f"art-index (github.com/{REPO})"}
+UA = {"User-Agent": f"art-index (github.com/{REPO})", "AIC-User-Agent": f"art-index (github.com/{REPO})"}
 
 
 def connect():

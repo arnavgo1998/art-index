@@ -17,9 +17,11 @@ for r in random.sample(rows, min(4, len(rows))):
                                ensure_ascii=False))
 with_img = [r for r in rows if r["image_url"]]
 ok = 0
+import time
 for r in random.sample(with_img, min(6, len(with_img))):
+    time.sleep(2)
     try:
-        req = urllib.request.Request(r["image_url"], headers={"User-Agent": "art-index check"})
+        req = urllib.request.Request(r["image_url"], headers={"User-Agent": "art-index (github.com/arnavgo1998/art-index)", "AIC-User-Agent": "art-index (github.com/arnavgo1998/art-index)"})
         with urllib.request.urlopen(req, timeout=60) as resp:
             data = resp.read(2048)
         good = resp.status == 200 and (data[:3] == b"\xff\xd8\xff" or data[:4] == b"\x89PNG" or b"JFIF" in data[:20])
