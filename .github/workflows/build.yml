@@ -89,7 +89,7 @@ jobs:
 
   build:
     needs: [gate, slow]
-    if: always() && needs.gate.outputs.go == 'true'
+    if: ${{ !cancelled() && needs.gate.outputs.go == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
