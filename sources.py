@@ -673,7 +673,10 @@ WD_SKIP = ("Metropolitan Museum of Art", "National Gallery of Art", "Art Institu
 
 def wikidata_fetch(download):
     q = urllib.parse.urlencode({"query": WD_QUERY})
-    for url in (f"https://qlever.cs.uni-freiburg.de/api/wikidata?{q}", f"https://query.wikidata.org/sparql?{q}"):
+    urls = [f"https://qlever.cs.uni-freiburg.de/api/wikidata?{q}", f"https://query.wikidata.org/sparql?{q}"] * 3
+    for n, url in enumerate(urls):
+        if n >= 2:
+            time.sleep(60 * (n - 1))
         try:
             req = urllib.request.Request(url, headers={"Accept": "text/tab-separated-values", "User-Agent": "art-index (github.com/arnavgo1998/art-index)"})
             with urllib.request.urlopen(req, timeout=1800) as r, open(RAW / "wikidata.part", "wb") as f:
