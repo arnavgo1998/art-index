@@ -135,12 +135,29 @@ def build(sources, do_fetch):
     con.executescript(SCHEMA)
     insert = f"INSERT OR IGNORE INTO artworks ({','.join(COLS)}) VALUES ({','.join('?' * len(COLS))})"
     report = []
+    fetch_errors = {}
+    if do_fetch:
+        # Downloads run side by side: the slow, page-by-page APIs (V&A, Library of Congress, SMK)
+        # take hours on their own, so they mustn't queue behind each other.
+        from concurrent.futures import ThreadPoolExecutor
+
+        def get(src):
+            t0 = time.time()
+            print(f"fetch {src['id']}", flush=True)
+            try:
+                fetch(src)
+                print(f"fetched {src['id']} in {time.time() - t0:.0f}s", flush=True)
+            except Exception as e:  # noqa: BLE001
+                traceback.print_exc()
+                fetch_errors[src["id"]] = e
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(get, sources))
     for src in sources:
         t0, status = time.time(), "ok"
         try:
-            if do_fetch:
-                print(f"fetch {src['id']}", flush=True)
-                fetch(src)
+            if src["id"] in fetch_errors:
+                raise fetch_errors[src["id"]]
             n, batch = 0, []
             for r in src["parse"]():
                 batch.append(tuple(r[c] for c in COLS))
