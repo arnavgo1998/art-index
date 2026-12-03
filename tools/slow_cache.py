@@ -1,4 +1,4 @@
-"""Download one slow, page-by-page source (vam or loc) a bit at a time, across runs.
+"""Download one slow, page-by-page source (loc or mds) a bit at a time, across runs.
 
 The "catalogue-cache" release holds, per source:
   <id>.jsonl.gz + <id>.complete           the last finished download (reused for a year)
@@ -9,7 +9,7 @@ continue (or start) the partial download until the time limit, save it back, and
 it is finished. data/raw/<id>.jsonl is left holding the best copy for the build: the finished one
 if there is one, else the partial one.
 
-  python3 tools/slow_cache.py vam [--refresh]
+  python3 tools/slow_cache.py loc [--refresh]
 """
 import gzip
 import os
@@ -47,7 +47,7 @@ def main(sid, refresh):
     shutil.rmtree(cache, ignore_errors=True)
     cache.mkdir()
     if gh("release", "view", TAG, check=False).returncode != 0:
-        gh("release", "create", TAG, "--title", "Saved catalogues (V&A, Library of Congress)", "--latest=false",
+        gh("release", "create", TAG, "--title", "Saved catalogues (page-by-page sources)", "--latest=false",
            "--notes", "Downloads of the page-by-page sources, built up a bit each run and reused for a year.")
     gh("release", "download", TAG, "-p", f"{sid}.*", "-D", str(cache), check=False)
     have = {p.name for p in cache.iterdir()}

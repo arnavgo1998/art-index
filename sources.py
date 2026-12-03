@@ -603,78 +603,6 @@ def _run_slices(name, plan, read_slice, key, workers):
           f"{'' if complete else ' (to be continued next run)'}", flush=True)
 
 
-VAM = "https://api.vam.ac.uk/v2/objects/search"
-
-
-def _vam_get(params):
-    url = VAM + "?" + urllib.parse.urlencode(params)
-    for attempt in range(5):
-        try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "art-index (github.com/arnavgo1998/art-index)"}),
-                                        timeout=120) as r:
-                return json.load(r)
-        except Exception as e:  # noqa: BLE001
-            if attempt == 4:
-                print(f"    vam gave up on {params}: {e}", flush=True)
-                return None
-            time.sleep(5 * (attempt + 1))
-
-
-def vam_fetch(download):
-    """The API serves at most 10,000 results per question, so split by year until each slice fits,
-    then read six slices side by side. Resumes from data/raw/vam.progress.json."""
-    base = {"images_exist": 1, "page_size": 100}
-
-    def count(lo, hi):
-        d = _vam_get({**base, "page_size": 1, "year_made_from": lo, "year_made_to": hi})
-        return ((d or {}).get("info") or {}).get("record_count", 0)
-
-    def slices(lo, hi):
-        n = count(lo, hi)
-        if n == 0:
-            return []
-        if n <= 10000 or lo >= hi:
-            return [[lo, hi, n]]
-        mid = (lo + hi) // 2
-        return slices(lo, mid) + slices(mid + 1, hi)
-
-    def read_slice(sl, part, gaps):
-        lo, hi, n = sl
-        with open(part, "w", encoding="utf-8") as f:
-            for page in range(1, min(100, (n + 99) // 100) + 1):
-                if time.time() > DEADLINE:
-                    return False
-                data = _vam_get({**base, "year_made_from": lo, "year_made_to": hi, "page": page})
-                if data is None:
-                    gaps.append((lo, hi, page))
-                    continue
-                for it in data.get("records") or []:
-                    f.write(json.dumps(it, ensure_ascii=False) + "\n")
-                time.sleep(0.2)
-        return True
-
-    plan = _load_progress("vam").get("plan") or slices(-3000, 2030)
-    _run_slices("vam", plan, read_slice, "systemNumber", workers=6)
-
-
-def vam():
-    with open(RAW / "vam.jsonl", encoding="utf-8") as f:
-        for line in f:
-            d = json.loads(line)
-            sn = d.get("systemNumber")
-            maker = (d.get("_primaryMaker") or {}).get("name")
-            imgs = d.get("_images") or {}
-            iiif = (imgs.get("_iiif_image_base_url") or "").rstrip("/") or None
-            yield rec(uid=f"vam:{sn}", museum="vam", object_id=d.get("accessionNumber") or sn,
-                      title=clean(d.get("_primaryTitle")) or clean(d.get("objectType")),
-                      artist=None if (maker or "").lower() in ("", "unknown") else clean(maker),
-                      date=clean(d.get("_primaryDate")), culture=clean(d.get("_primaryPlace")),
-                      kind=clean(d.get("objectType")), iiif=iiif,
-                      image_url=f"{iiif}/full/!1600,1600/0/default.jpg" if iiif else imgs.get("_primary_thumbnail"),
-                      page_url=f"https://collections.vam.ac.uk/item/{sn}/", credit="Victoria and Albert Museum, London")
-
-
-# ---- Library of Congress (photos, prints and drawings, open API) ---------------------------------------
 LOC = "https://www.loc.gov/photos/"
 
 
@@ -843,7 +771,7 @@ def wikidata():
 MDS = "https://api.museumdata.uk/api/v1/extract"
 CODE_NAMES = {}          # museum code -> name, for codes a single source creates (filled while parsing)
 MDS_SKIP = {"Fitzwilliam Museum"}            # already in art-index from its own data
-MDS_CODES = {"Victoria and Albert Museum": "vam"}   # merge with the V&A's own data (same uids)
+MDS_CODES = {"Victoria and Albert Museum": "vam"}   # the V&A comes through MDS (its own API is too slow)
 _IMG = re.compile(r"\.(jpe?g|png|tiff?|gif|webp)(\?|$)|/iiif/|default\.jpg|framemark|/media/|/images?/", re.I)
 
 
@@ -1014,8 +942,6 @@ SOURCES = [
          parse=nypl, images="Direct links in the data; all public domain (the 2016 release)."),
     dict(id="smk", name="SMK, National Gallery of Denmark", city="Copenhagen", repo="api.smk.dk",
          fetch=smk_fetch, parse=smk, images="IIIF links in the data; public-domain works are free to use."),
-    dict(id="vam", name="Victoria and Albert Museum", city="London", repo="api.vam.ac.uk",
-         fetch=vam_fetch, parse=vam, images="IIIF links in the data; non-commercial use (works with images only)."),
     dict(id="loc", name="Library of Congress, Prints and Photographs", city="Washington", repo="loc.gov/photos",
          fetch=loc_fetch, parse=loc, images="Direct links in the data; most items have no known restrictions."),
     dict(id="wikidata", name="Wikidata: paintings in collections worldwide", city="Worldwide", repo="wikidata.org",

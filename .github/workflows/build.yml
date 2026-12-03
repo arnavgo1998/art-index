@@ -3,7 +3,7 @@ name: Build the index
 # Rebuilds the index from every museum's open data and publishes it as a release.
 #
 # Most museums hand over their whole catalogue as one file, so they are downloaded fresh on every
-# build. The V&A and the Library of Congress can only be read page by page, which takes more than
+# build. The Library of Congress and the UK's Museum Data Service (which also carries the V&A) can only be read page by page, which takes more than
 # one six-hour run, so tools/slow_cache.py builds their catalogues up a bit each run and keeps them in
 # the "catalogue-cache" release, reused for a year.
 #
@@ -43,11 +43,11 @@ jobs:
             go=true
           else
             assets="$(gh api repos/${{ github.repository }}/releases/tags/catalogue-cache --jq '.assets[].name' 2>/dev/null || true)"
-            for s in vam loc mds; do
+            for s in loc mds; do
               echo "$assets" | grep -qx "$s.progress.json" && go=true
               echo "$assets" | grep -qx "$s.complete" || go=true
             done
-            for s in vam loc mds; do
+            for s in loc mds; do
               if echo "$assets" | grep -qx "$s.complete"; then
                 gh release download catalogue-cache -R ${{ github.repository }} -p "$s.complete" -O /tmp/$s.complete
                 age=$(( ( $(date -u +%s) - $(date -u -d "$(cat /tmp/$s.complete)" +%s) ) / 86400 ))
@@ -70,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: [vam, loc, mds]
+        source: [loc, mds]
     env:
       GH_TOKEN: ${{ github.token }}
       MDS_TOKEN: ${{ secrets.MDS_TOKEN }}
@@ -111,9 +111,9 @@ jobs:
       - name: Download every other museum's data and build
         run: |
           ls -la data/raw || true
-          # The V&A, Library of Congress and Museum Data Service come from the jobs above; if one failed it is
+          # The Library of Congress and Museum Data Service come from the jobs above; if one failed it is
           # reported as failed in build-report.md rather than downloaded again here.
-          python3 build_index.py --cached vam,loc,mds
+          python3 build_index.py --cached loc,mds
 
       - name: Publish the release
         env:
