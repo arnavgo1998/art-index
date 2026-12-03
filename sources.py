@@ -5,6 +5,7 @@ that yields records in the common shape (see COLS in build_index.py). To add a m
 add one entry to SOURCES at the bottom. A source that fails to download or parse is
 skipped and reported; the rest of the index still builds.
 """
+import collections
 import csv
 import glob
 import tarfile
@@ -836,6 +837,128 @@ def wikidata():
                   credit=clean("; ".join(sorted(it["cols"]))) or "Wikidata / Wikimedia Commons")
 
 
+# ---- Museum Data Service (UK): many UK museums through one extract API --------------------------------
+# MDS_TOKEN (a repository secret) is the resumption token for a saved search on museumdata.uk; ours is
+# "Images potentially available: Online". Only records with a picture link are kept.
+MDS = "https://api.museumdata.uk/api/v1/extract"
+CODE_NAMES = {}          # museum code -> name, for codes a single source creates (filled while parsing)
+MDS_SKIP = {"Fitzwilliam Museum"}            # already in art-index from its own data
+MDS_CODES = {"Victoria and Albert Museum": "vam"}   # merge with the V&A's own data (same uids)
+_IMG = re.compile(r"\.(jpe?g|png|tiff?|gif|webp)(\?|$)|/iiif/|default\.jpg|framemark|/media/|/images?/", re.I)
+
+
+def _mds_flat(rec):
+    """Boil an MDS record (nested 'data units') down to the fields art-index uses."""
+    out = collections.defaultdict(list)
+
+    def walk(units):
+        for u in units or []:
+            t = (u.get("type") or "").split("/")[-1]
+            v = u.get("value")
+            if isinstance(v, str) and v.strip():
+                out[t].append(v.strip())
+            walk(u.get("units"))
+    walk((rec.get("@document") or {}).get("units"))
+    adm = rec.get("@admin") or {}
+    links = [v for vals in out.values() for v in vals if v.startswith("http")]
+    images = [v for v in links if _IMG.search(v)]
+    pages = [v for v in links if v not in images and "creativecommons" not in v and "licen" not in v.lower()]
+    pick = lambda k, n=3: "; ".join(dict.fromkeys(out.get(k, [])[:n])) or None
+    return {
+        "uid": adm.get("uid"), "id": adm.get("id"), "org": (adm.get("data_source") or {}).get("organisation"),
+        "licence": pick("license", 1), "title": pick("title", 1), "name": pick("object_name"),
+        "person": pick("object_production_person") or pick("object_production_organisation"),
+        "date": pick("object_production_date", 1) or pick("period", 1),
+        "earliest": pick("date_earliest_single", 1), "latest": pick("date_latest", 1),
+        "place": pick("object_production_place"), "material": pick("material", 4), "technique": pick("technique", 3),
+        "style": pick("style", 2), "dept": pick("responsible_department_section", 1),
+        "concepts": "; ".join(dict.fromkeys(out.get("content_concept", []) + out.get("associated_concept", [])))[:1200] or None,
+        "desc": " ".join(dict.fromkeys(out.get("brief_description", []) + out.get("physical_description", [])
+                                       + out.get("content_description", [])))[:3000] or None,
+        "text": " ".join(v for v in out.get("text", []) if not v.startswith("http"))[:3000] or None,
+        "image": images[0] if images else None, "page": pages[0] if pages else None,
+        "credit": pick("credit_line", 1),
+    }
+
+
+def mds_fetch(download):
+    tok = os.environ.get("MDS_TOKEN", "").strip()
+    if not tok:
+        raise RuntimeError("MDS_TOKEN is not set (a repository secret)")
+    url = MDS + "?" + urllib.parse.urlencode({"resume": tok})
+    part, kept, seen, late = RAW / "mds.part", 0, 0, False
+    with open(part, "w", encoding="utf-8") as f:
+        while url:
+            if time.time() > DEADLINE:
+                late = True
+                break
+            d = None
+            for attempt in range(6):
+                try:
+                    req = urllib.request.Request(url, headers={"User-Agent": "art-index (github.com/arnavgo1998/art-index)"})
+                    with urllib.request.urlopen(req, timeout=180) as r:
+                        d = json.load(r)
+                    break
+                except Exception as e:  # noqa: BLE001
+                    if attempt == 5:
+                        raise
+                    print(f"    mds retry: {e}", flush=True)
+                    time.sleep(15 * (attempt + 1))
+            for rec in d.get("data") or []:
+                seen += 1
+                flat = _mds_flat(rec)
+                if flat["image"] and flat["org"] not in MDS_SKIP:
+                    f.write(json.dumps(flat, ensure_ascii=False) + "\n")
+                    kept += 1
+            if seen % 50000 < 100:
+                print(f"    mds: {seen:,} read, {kept:,} kept, {(d.get('stats') or {}).get('remaining')} left", flush=True)
+            url = d.get("next_url") if d.get("has_next") and d.get("data") else None
+    part.replace(RAW / "mds.jsonl")
+    if late:
+        # No bookmark is saved (it would be a credential in a public release); the next run starts over.
+        (RAW / "mds.progress.json").write_text(json.dumps({"restart": True}))
+    else:
+        (RAW / "mds.complete").write_text(time.strftime("%Y-%m-%d"))
+    print(f"    mds: {seen:,} records read, {kept:,} with pictures kept{' (time limit)' if late else ''}", flush=True)
+
+
+def _slug(name):
+    words = re.sub(r"[^a-z0-9 ]", "", (name or "").lower().replace("&", "and")).split()
+    words = [w for w in words if w not in ("the", "of", "and", "museum", "museums")] or words
+    return "uk-" + "-".join(words[:3])[:24]
+
+
+def mds():
+    with open(RAW / "mds.jsonl", encoding="utf-8") as f:
+        for line in f:
+            d = json.loads(line)
+            org = d.get("org") or "UK museum"
+            code = MDS_CODES.get(org) or _slug(org)
+            CODE_NAMES.setdefault(code, org)
+            oid = d.get("id") or d.get("uid")
+            m = re.search(r"collections\.vam\.ac\.uk/item/(O\d+)", d.get("page") or "")
+            if code == "vam" and m:
+                oid = m.group(1)
+            img, iiif = d.get("image"), None
+            mm = re.match(r"(.+?)/full/[^/]+/[^/]+/default\.(jpg|png)", img or "")
+            if mm:
+                iiif = mm.group(1)
+                img = f"{iiif}/full/!1600,1600/0/default.jpg"
+            y0 = num((d.get("earliest") or "")[:4].lstrip("-")) if d.get("earliest") else None
+            y1 = num((d.get("latest") or "")[:4]) if d.get("latest") else None
+            r = rec(uid=f"{code}:{oid}", museum=code, object_id=str(oid), title=clean(d.get("title")) or clean(d.get("name")),
+                    artist=clean(d.get("person")), date=clean(d.get("date")) or (str(y0) if y0 else None),
+                    culture=clean(d.get("place")), kind=clean(d.get("name")),
+                    medium=clean("; ".join(x for x in (d.get("material"), d.get("technique")) if x)),
+                    department=clean(d.get("dept")), tags=clean("; ".join(x for x in (d.get("style"), d.get("concepts")) if x)),
+                    description=clean(" ".join(x for x in (d.get("desc"), d.get("text")) if x), 3000),
+                    iiif=iiif, image_url=img, page_url=d.get("page") or f"https://museumdata.uk/objects/{d.get('uid')}",
+                    credit=clean(d.get("credit")) or f"{org}, via the Museum Data Service ({d.get('licence') or 'see record'})")
+            if y0:
+                r["year_from"], r["year_to"] = y0, y1 or y0
+            yield r
+
+
 # ---- registry -------------------------------------------------------------------------------
 SOURCES = [
     dict(id="met", name="The Metropolitan Museum of Art", city="New York", repo="metmuseum/openaccess",
@@ -897,4 +1020,7 @@ SOURCES = [
     dict(id="wikidata", name="Wikidata: paintings in collections worldwide", city="Worldwide", repo="wikidata.org",
          fetch=wikidata_fetch, parse=wikidata,
          images="Wikimedia Commons links; most are public domain. Museums already in art-index are skipped."),
+    dict(id="mds", name="Museum Data Service (UK museums)", city="United Kingdom", repo="museumdata.uk",
+         fetch=mds_fetch, parse=mds,
+         images="Links from each museum's own records (only works with an online picture); licences vary by museum, mostly CC BY-NC."),
 ]

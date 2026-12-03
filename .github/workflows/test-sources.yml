@@ -7,7 +7,10 @@ on:
       sources:
         description: "Source ids, comma-separated (see sources.py)"
         required: true
-        default: "aic,smk,vam,loc,wikidata,rijks,nypl"
+        default: "mds"
+      hours:
+        description: "Time limit for page-by-page sources, in hours"
+        default: "0.25"
 
 jobs:
   plan:
@@ -31,4 +34,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python3 build_index.py --only ${{ matrix.source }}
+        env:
+          MDS_TOKEN: ${{ secrets.MDS_TOKEN }}
+          ART_INDEX_FETCH_HOURS: ${{ github.event.inputs.hours }}
       - run: python3 tools/check_source.py

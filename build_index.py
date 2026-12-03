@@ -159,7 +159,9 @@ def build(sources, do_fetch):
             if src["id"] in fetch_errors:
                 raise fetch_errors[src["id"]]
             n, batch = 0, []
+            src["codes"] = set()
             for r in src["parse"]():
+                src["codes"].add(r["museum"])
                 batch.append(tuple(r[c] for c in COLS))
                 n += 1
                 if len(batch) >= 20000:
@@ -180,11 +182,12 @@ def build(sources, do_fetch):
     for col in ("museum", "year_from", "public_domain", "highlight", "kind", "artist"):
         con.execute(f"CREATE INDEX idx_{col} ON artworks({col})")
     for src, n, status, _ in report:
-        codes = [r[0] for r in con.execute("SELECT DISTINCT museum FROM artworks WHERE uid LIKE ?", (src["id"] + ":%",))]
+        codes = sorted(src.get("codes") or [])
         for code in codes or [src["id"]]:
             rec, img = con.execute("SELECT count(*), count(image_url) + count(iiif) - count(iiif * (image_url IS NOT NULL)) "
                                    "FROM artworks WHERE museum = ?", (code,)).fetchone()
-            name = src["name"] if code == src["id"] else __import__("sources").SI_UNITS.get(code, code)
+            S = __import__("sources")
+            name = src["name"] if code == src["id"] else (S.CODE_NAMES.get(code) or S.SI_UNITS.get(code, code))
             con.execute("INSERT OR REPLACE INTO museums VALUES (?,?,?,?,?,?,?,?)",
                         (code, name, src["city"], src["repo"], rec, img, src["images"], status))
     total = con.execute("SELECT count(*) FROM artworks").fetchone()[0]

@@ -23,6 +23,11 @@ on:
 permissions:
   contents: write
 
+# One build at a time: a nightly run that starts while another is still going waits its turn.
+concurrency:
+  group: build-index
+  cancel-in-progress: false
+
 jobs:
   gate:
     runs-on: ubuntu-latest
@@ -38,11 +43,11 @@ jobs:
             go=true
           else
             assets="$(gh api repos/${{ github.repository }}/releases/tags/catalogue-cache --jq '.assets[].name' 2>/dev/null || true)"
-            for s in vam loc; do
+            for s in vam loc mds; do
               echo "$assets" | grep -qx "$s.progress.json" && go=true
               echo "$assets" | grep -qx "$s.complete" || go=true
             done
-            for s in vam loc; do
+            for s in vam loc mds; do
               if echo "$assets" | grep -qx "$s.complete"; then
                 gh release download catalogue-cache -R ${{ github.repository }} -p "$s.complete" -O /tmp/$s.complete
                 age=$(( ( $(date -u +%s) - $(date -u -d "$(cat /tmp/$s.complete)" +%s) ) / 86400 ))
@@ -62,9 +67,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: [vam, loc]
+        source: [vam, loc, mds]
     env:
       GH_TOKEN: ${{ github.token }}
+      MDS_TOKEN: ${{ secrets.MDS_TOKEN }}
       ART_INDEX_FETCH_HOURS: "5.3"
     steps:
       - uses: actions/checkout@v4
@@ -102,9 +108,9 @@ jobs:
       - name: Download every other museum's data and build
         run: |
           ls -la data/raw || true
-          # The V&A and Library of Congress come from the jobs above; if one failed it is
+          # The V&A, Library of Congress and Museum Data Service come from the jobs above; if one failed it is
           # reported as failed in build-report.md rather than downloaded again here.
-          python3 build_index.py --cached vam,loc
+          python3 build_index.py --cached vam,loc,mds
 
       - name: Publish the release
         env:
