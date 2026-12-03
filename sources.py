@@ -537,52 +537,78 @@ def _vam_get(params):
     url = VAM + "?" + urllib.parse.urlencode(params)
     for attempt in range(5):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "art-index"}), timeout=120) as r:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "art-index (github.com/arnavgo1998/art-index)"}),
+                                        timeout=120) as r:
                 return json.load(r)
         except Exception as e:  # noqa: BLE001
             if attempt == 4:
-                raise
+                print(f"    vam gave up on {params}: {e}", flush=True)
+                return None
             time.sleep(5 * (attempt + 1))
 
 
 def vam_fetch(download):
-    """The API serves at most 10,000 results per query, so split by year until each slice fits."""
-    out, tmp = RAW / "vam.jsonl", RAW / "vam.part"
+    """The API serves at most 10,000 results per question, so split by year until each slice fits,
+    then read six slices side by side (one at a time takes more than a day)."""
+    from concurrent.futures import ThreadPoolExecutor
+
     base = {"images_exist": 1, "page_size": 100}
-    seen = set()
 
     def count(lo, hi):
-        return _vam_get({**base, "page_size": 1, "year_made_from": lo, "year_made_to": hi})["info"]["record_count"]
+        d = _vam_get({**base, "page_size": 1, "year_made_from": lo, "year_made_to": hi})
+        return ((d or {}).get("info") or {}).get("record_count", 0)
 
     def slices(lo, hi):
         n = count(lo, hi)
         if n == 0:
-            return
+            return []
         if n <= 10000 or lo >= hi:
-            yield lo, hi, n
-            return
+            return [(lo, hi, n)]
         mid = (lo + hi) // 2
-        yield from slices(lo, mid)
-        yield from slices(mid + 1, hi)
+        return slices(lo, mid) + slices(mid + 1, hi)
 
-    late = False
-    with open(tmp, "w", encoding="utf-8") as f:
-        for lo, hi, n in slices(-3000, 2030):
+    plan = slices(-3000, 2030)
+    print(f"    vam: {len(plan)} slices, {sum(n for _, _, n in plan):,} records to read", flush=True)
+    late, gaps = [], []
+
+    def run(i, sl):
+        lo, hi, n = sl
+        got = 0
+        with open(RAW / f"vam.part{i}", "w", encoding="utf-8") as f:
             for page in range(1, min(100, (n + 99) // 100) + 1):
                 if time.time() > DEADLINE:
-                    late = True
+                    late.append(sl)
                     break
                 data = _vam_get({**base, "year_made_from": lo, "year_made_to": hi, "page": page})
+                if data is None:
+                    gaps.append((lo, hi, page))
+                    continue
                 for it in data.get("records") or []:
-                    if it.get("systemNumber") in seen:
-                        continue
-                    seen.add(it.get("systemNumber"))
                     f.write(json.dumps(it, ensure_ascii=False) + "\n")
-                time.sleep(0.15)
-    os.replace(tmp, out)
-    if not late:
+                    got += 1
+                time.sleep(0.2)
+        return got
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        got = sum(pool.map(run, range(len(plan)), plan))
+    seen = set()
+    with open(RAW / "vam.part", "w", encoding="utf-8") as out:
+        for i in range(len(plan)):
+            part = RAW / f"vam.part{i}"
+            with open(part, encoding="utf-8") as f:
+                for line in f:
+                    key = json.loads(line).get("systemNumber")
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    out.write(line)
+            part.unlink()
+    os.replace(RAW / "vam.part", RAW / "vam.jsonl")
+    if gaps:
+        print(f"    vam: {len(gaps)} pages refused: {gaps[:20]}", flush=True)
+    if not late and len(gaps) <= 5:
         (RAW / "vam.complete").write_text(time.strftime("%Y-%m-%d"))
-    print(f"    vam: {len(seen):,} records{' (stopped at the time limit)' if late else ''}", flush=True)
+    print(f"    vam: {len(seen):,} records ({got:,} read){' (stopped at the time limit)' if late else ''}", flush=True)
 
 
 def vam():
