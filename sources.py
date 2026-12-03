@@ -643,13 +643,13 @@ def loc_fetch(download):
         mid = (lo + hi) // 2
         return slices(lo, mid) + slices(mid + 1, hi)
 
-    late = []
+    late, gaps = [], []
     plan = [None] + slices(1400, 2030)
     print(f"    loc: {len(plan)} slices", flush=True)
 
     def run(i, sl):
         part = RAW / f"loc.part{i}"
-        got = 0
+        got, misses = 0, 0
         with open(part, "w", encoding="utf-8") as f:
             for page in range(1, 101):
                 if time.time() > DEADLINE:
@@ -660,7 +660,15 @@ def loc_fetch(download):
                 if sl:
                     params["dates"] = f"{sl[0]}/{sl[1]}"
                 data = _loc_get(params)
-                if not data or not data.get("results"):
+                if data is None:
+                    # The server sometimes refuses a page outright; skip it, note the gap, carry on.
+                    gaps.append((sl, page))
+                    misses += 1
+                    if misses >= 3:
+                        break
+                    continue
+                misses = 0
+                if not data.get("results"):
                     break
                 for it in data["results"]:
                     f.write(json.dumps(it, ensure_ascii=False) + "\n")
@@ -686,7 +694,9 @@ def loc_fetch(download):
                     n += 1
             part.unlink()
     os.replace(RAW / "loc.part", RAW / "loc.jsonl")
-    if not late:
+    if gaps:
+        print(f"    loc: {len(gaps)} pages refused by the server: {gaps[:20]}", flush=True)
+    if not late and len(gaps) <= 5:
         (RAW / "loc.complete").write_text(time.strftime("%Y-%m-%d"))
     print(f"    loc: {n:,} unique records ({got:,} fetched)", flush=True)
 
