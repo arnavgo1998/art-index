@@ -1,18 +1,24 @@
 # Build report, 2026-12-03
 
-1,956,857 records.
-Pictures edition (`art-index-pictures.sqlite`): 924,736 works with a picture that can be downloaded.
+4,058,747 records.
+Pictures edition (`art-index-pictures.sqlite`): 2,583,107 works with a picture that can be downloaded.
 
 
 | Museum | Records | With image links | Status |
 |---|---:|---:|---|
+| Rijksmuseum (`rijks`) | 667,894 | 392,639 | ok |
+| Library of Congress, Prints and Photographs (`loc`) | 603,386 | 601,897 | ok |
 | The Metropolitan Museum of Art (`met`) | 503,480 | 0 | ok |
+| Wikidata: paintings in collections worldwide (`wikidata`) | 350,248 | 350,248 | ok |
 | The Fitzwilliam Museum (`fitz`) | 267,125 | 94,568 | ok |
 | National Museum of the American Indian (`nmai`) | 237,750 | 180 | ok |
+| SMK, National Gallery of Denmark (`smk`) | 205,242 | 54,454 | ok |
+| The New York Public Library (`nypl`) | 190,494 | 190,494 | ok |
 | The Museum of Modern Art (`moma`) | 161,039 | 96,016 | ok |
-| National Gallery of Art (`nga`) | 146,260 | 120,017 | ok |
-| Art Institute of Chicago (`aic`) | 139,752 | 0 | ok |
+| National Gallery of Art (`nga`) | 146,256 | 120,017 | ok |
+| Art Institute of Chicago (`aic`) | 139,752 | 123,761 | ok |
 | Minneapolis Institute of Art (`mia`) | 101,537 | 0 | ok |
+| Victoria and Albert Museum (`vam`) | 84,630 | 84,630 | ok |
 | Tate (`tate`) | 69,201 | 58,415 | ok |
 | The Cleveland Museum of Art (`cma`) | 68,820 | 41,869 | ok |
 | Cooper Hewitt, Smithsonian Design Museum (`chndm`) | 58,204 | 54,632 | ok |
