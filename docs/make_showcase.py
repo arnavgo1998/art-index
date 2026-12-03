@@ -65,6 +65,16 @@ def picture(uid, size=900):
     return Image.open(path).convert("RGB")
 
 
+def fit(d, text, f, width):
+    """Shorten text with an ellipsis so it fits the width."""
+    text = text or ""
+    if d.textlength(text, font=f) <= width:
+        return text
+    while text and d.textlength(text + "…", font=f) > width:
+        text = text[:-1]
+    return text.rstrip(" ,;:-") + "…"
+
+
 def short(rec):
     artist = (rec.get("artist") or "").split(";")[0].split(",")[0].split("(")[0].strip()
     museum = NAMES.get(rec["museum"], rec["museum"])
@@ -94,7 +104,7 @@ def hero():
         artist, museum = short(rec)
         band = Image.new("RGBA", (tw, 54), (0, 0, 0, 150))
         c.paste(band, (x, y + th - 54), band)
-        d.text((x + 10, y + th - 48), (artist or (rec.get("title") or ""))[:26], font=font("Inter.ttf", 17, "SemiBold"), fill=PAPER)
+        d.text((x + 10, y + th - 48), fit(d, artist or rec.get("title"), font("Inter.ttf", 17, "SemiBold"), tw - 20), font=font("Inter.ttf", 17, "SemiBold"), fill=PAPER)
         d.text((x + 10, y + th - 26), museum[:30], font=font("Inter.ttf", 14, "Regular"), fill=(220, 214, 204))
         done += 1
         museums.add(rec["museum"])
@@ -133,8 +143,9 @@ def strip(query, opts, n=5):
         c.paste(im, (x + (tw - im.width) // 2, 90 + (th - im.height)))
         artist, museum = short(r)
         ty = 90 + th + 14
-        d.text((x, ty), (r["title"] or "Untitled")[:30], font=font("Lora.ttf", 21, "Bold"), fill=INK)
-        d.text((x, ty + 30), f"{artist}" + (f", {r['date']}" if r.get("date") else "")[:38], font=font("Inter.ttf", 17), fill=MUTED)
+        tf, sf = font("Lora.ttf", 21, "Bold"), font("Inter.ttf", 17)
+        d.text((x, ty), fit(d, r["title"] or "Untitled", tf, tw - 6), font=tf, fill=INK)
+        d.text((x, ty + 30), fit(d, ", ".join(v for v in (artist, r.get("date")) if v), sf, tw - 6), font=sf, fill=MUTED)
         d.text((x, ty + 54), museum, font=font("Inter.ttf", 16, "SemiBold"), fill=ACCENT)
     name = "search-" + query.replace(" ", "-") + ".jpg"
     c.save(DOCS / name, quality=86, optimize=True)
