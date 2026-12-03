@@ -3,3 +3,4 @@ data/
 *.sqlite.gz
 *.part
 __pycache__/
+docs/.cache/
