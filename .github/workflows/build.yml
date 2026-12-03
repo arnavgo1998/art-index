@@ -1,19 +1,22 @@
 name: Build the index
 
-# Rebuilds the index from every museum's open data once a year (2 January) and publishes it
-# as a release. Run it by hand from the Actions tab any time, for example after adding a museum.
+# Rebuilds the index from every museum's open data and publishes it as a release.
 #
-# Most museums hand over their whole catalogue as one file, so they are downloaded fresh on
-# every run. The V&A and the Library of Congress can only be read page by page, which takes
-# hours, so their catalogues are downloaded in jobs of their own, kept in the
-# "catalogue-cache" release, and reused for a year.
+# Most museums hand over their whole catalogue as one file, so they are downloaded fresh on every
+# build. The V&A and the Library of Congress can only be read page by page, which takes more than
+# one six-hour run, so tools/slow_cache.py builds their catalogues up a bit each run and keeps them in
+# the "catalogue-cache" release, reused for a year.
+#
+# It wakes every night but only works when there is something to do: a slow catalogue still being
+# built (or over a year old), or the yearly refresh on 2 January. Run it by hand any time, for
+# example after adding a museum.
 on:
   schedule:
-    - cron: "23 4 2 1 *"
+    - cron: "23 21 * * *"
   workflow_dispatch:
     inputs:
       refresh_slow:
-        description: "Download the V&A and Library of Congress again even if the saved copy is under a year old"
+        description: "Start fresh downloads of the V&A and Library of Congress (the old copies are used until the new ones finish)"
         type: boolean
         default: false
 
@@ -21,8 +24,39 @@ permissions:
   contents: write
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.check.outputs.go }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - id: check
+        run: |
+          go=false
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$(date -u +%m-%d)" = "01-02" ]; then
+            go=true
+          else
+            assets="$(gh api repos/${{ github.repository }}/releases/tags/catalogue-cache --jq '.assets[].name' 2>/dev/null || true)"
+            for s in vam loc; do
+              echo "$assets" | grep -qx "$s.progress.json" && go=true
+              echo "$assets" | grep -qx "$s.complete" || go=true
+            done
+            for s in vam loc; do
+              if echo "$assets" | grep -qx "$s.complete"; then
+                gh release download catalogue-cache -R ${{ github.repository }} -p "$s.complete" -O /tmp/$s.complete
+                age=$(( ( $(date -u +%s) - $(date -u -d "$(cat /tmp/$s.complete)" +%s) ) / 86400 ))
+                [ "$age" -ge 365 ] && go=true
+              fi
+            done
+          fi
+          echo "go=$go"
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+
   slow:
     name: Download ${{ matrix.source }}
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 355
     strategy:
@@ -31,47 +65,15 @@ jobs:
         source: [vam, loc]
     env:
       GH_TOKEN: ${{ github.token }}
-      SRC: ${{ matrix.source }}
+      ART_INDEX_FETCH_HOURS: "5.3"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Reuse the saved catalogue if it is under a year old
-        id: cache
-        run: |
-          mkdir -p data/raw
-          fresh=false
-          if [ "${{ github.event_name }}" != "schedule" ] && [ "${{ github.event.inputs.refresh_slow }}" != "true" ] \
-             && gh release download catalogue-cache -p "$SRC.jsonl.gz" -p "$SRC.complete" -D data/raw 2>/dev/null; then
-            saved="$(cat "data/raw/$SRC.complete")"
-            age=$(( ( $(date -u +%s) - $(date -u -d "$saved" +%s) ) / 86400 ))
-            echo "saved copy from $saved ($age days old)"
-            if [ "$age" -lt 365 ]; then fresh=true; gunzip -f "data/raw/$SRC.jsonl.gz"; fi
-          fi
-          echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
-
-      - name: Download the catalogue page by page
-        if: steps.cache.outputs.fresh != 'true'
-        env:
-          ART_INDEX_FETCH_HOURS: "5.5"
-        run: |
-          rm -f "data/raw/$SRC.complete"
-          python3 build_index.py --fetch-only --only "$SRC"
-
-      - name: Save it for next time (only if it finished)
-        if: steps.cache.outputs.fresh != 'true'
-        run: |
-          if [ -f "data/raw/$SRC.complete" ]; then
-            gh release view catalogue-cache >/dev/null 2>&1 || \
-              gh release create catalogue-cache --title "Saved catalogues (V&A, Library of Congress)" \
-                --notes "Downloads of the page-by-page sources, reused by the build for a year." --latest=false
-            gzip -kf "data/raw/$SRC.jsonl"
-            gh release upload catalogue-cache "data/raw/$SRC.jsonl.gz" "data/raw/$SRC.complete" --clobber
-          else
-            echo "Stopped at the time limit: using what was downloaded, not saving it."
-          fi
+      - name: Continue, finish or reuse the saved catalogue
+        run: python3 tools/slow_cache.py ${{ matrix.source }} ${{ github.event.inputs.refresh_slow == 'true' && '--refresh' || '' }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -80,8 +82,8 @@ jobs:
           retention-days: 3
 
   build:
-    needs: slow
-    if: always()
+    needs: [gate, slow]
+    if: always() && needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:

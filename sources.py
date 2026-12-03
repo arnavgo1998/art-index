@@ -530,6 +530,78 @@ def smk():
 
 
 # ---- Victoria and Albert Museum (open API, works with images) ---------------------------------------
+# ---- Slow, page-by-page sources (V&A, Library of Congress) -----------------------------------------
+# Each run reads as many "slices" (stretches of years) as it can before DEADLINE, appends what it read
+# to data/raw/<id>.jsonl and records finished slices in data/raw/<id>.progress.json. The next run picks
+# up where this one stopped. When every slice is done it writes <id>.complete.
+# A run stops here so its job ends inside GitHub's six-hour limit.
+DEADLINE = time.time() + float(os.environ.get("ART_INDEX_FETCH_HOURS", "5.5")) * 3600
+
+
+def _slice_key(sl):
+    return "all" if sl is None else f"{sl[0]}/{sl[1]}"
+
+
+def _load_progress(name):
+    p = RAW / f"{name}.progress.json"
+    return json.loads(p.read_text()) if p.exists() else {}
+
+
+def _merge_parts(name, parts, key):
+    """Append each part file's records to <name>.jsonl, skipping ones already there."""
+    out, seen = RAW / f"{name}.jsonl", set()
+    if out.exists():
+        with open(out, encoding="utf-8") as f:
+            for line in f:
+                seen.add(json.loads(line).get(key))
+    with open(out, "a", encoding="utf-8") as f:
+        for part in parts:
+            if not part.exists():
+                continue
+            with open(part, encoding="utf-8") as pf:
+                for line in pf:
+                    k = json.loads(line).get(key)
+                    if k in seen:
+                        continue
+                    seen.add(k)
+                    f.write(line)
+            part.unlink()
+    return len(seen)
+
+
+def _run_slices(name, plan, read_slice, key, workers):
+    """Read the plan's unfinished slices side by side, then merge and save progress."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    prog = _load_progress(name)
+    done = set(prog.get("done", []))
+    todo = [(i, sl) for i, sl in enumerate(plan) if _slice_key(sl) not in done]
+    print(f"    {name}: {len(plan)} slices, {len(done)} already done, {len(todo)} to read", flush=True)
+    gaps = []
+
+    def run(job):
+        i, sl = job
+        finished = read_slice(sl, RAW / f"{name}.part{i}", gaps)
+        return _slice_key(sl) if finished else None
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for k in pool.map(run, todo):
+            if k:
+                done.add(k)
+    n = _merge_parts(name, [RAW / f"{name}.part{i}" for i, _ in todo], key)
+    if gaps:
+        print(f"    {name}: {len(gaps)} pages refused by the server: {gaps[:20]}", flush=True)
+    complete = len(done) >= len(plan)
+    if complete:
+        (RAW / f"{name}.progress.json").unlink(missing_ok=True)
+        (RAW / f"{name}.complete").write_text(time.strftime("%Y-%m-%d"))
+    else:
+        (RAW / f"{name}.progress.json").write_text(json.dumps(
+            {"plan": plan, "done": sorted(done), "updated": time.strftime("%Y-%m-%d")}))
+    print(f"    {name}: {n:,} records, {len(done)} of {len(plan)} slices done"
+          f"{'' if complete else ' (to be continued next run)'}", flush=True)
+
+
 VAM = "https://api.vam.ac.uk/v2/objects/search"
 
 
@@ -549,9 +621,7 @@ def _vam_get(params):
 
 def vam_fetch(download):
     """The API serves at most 10,000 results per question, so split by year until each slice fits,
-    then read six slices side by side (one at a time takes more than a day)."""
-    from concurrent.futures import ThreadPoolExecutor
-
+    then read six slices side by side. Resumes from data/raw/vam.progress.json."""
     base = {"images_exist": 1, "page_size": 100}
 
     def count(lo, hi):
@@ -563,52 +633,27 @@ def vam_fetch(download):
         if n == 0:
             return []
         if n <= 10000 or lo >= hi:
-            return [(lo, hi, n)]
+            return [[lo, hi, n]]
         mid = (lo + hi) // 2
         return slices(lo, mid) + slices(mid + 1, hi)
 
-    plan = slices(-3000, 2030)
-    print(f"    vam: {len(plan)} slices, {sum(n for _, _, n in plan):,} records to read", flush=True)
-    late, gaps = [], []
-
-    def run(i, sl):
+    def read_slice(sl, part, gaps):
         lo, hi, n = sl
-        got = 0
-        with open(RAW / f"vam.part{i}", "w", encoding="utf-8") as f:
+        with open(part, "w", encoding="utf-8") as f:
             for page in range(1, min(100, (n + 99) // 100) + 1):
                 if time.time() > DEADLINE:
-                    late.append(sl)
-                    break
+                    return False
                 data = _vam_get({**base, "year_made_from": lo, "year_made_to": hi, "page": page})
                 if data is None:
                     gaps.append((lo, hi, page))
                     continue
                 for it in data.get("records") or []:
                     f.write(json.dumps(it, ensure_ascii=False) + "\n")
-                    got += 1
                 time.sleep(0.2)
-        return got
+        return True
 
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        got = sum(pool.map(run, range(len(plan)), plan))
-    seen = set()
-    with open(RAW / "vam.part", "w", encoding="utf-8") as out:
-        for i in range(len(plan)):
-            part = RAW / f"vam.part{i}"
-            with open(part, encoding="utf-8") as f:
-                for line in f:
-                    key = json.loads(line).get("systemNumber")
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    out.write(line)
-            part.unlink()
-    os.replace(RAW / "vam.part", RAW / "vam.jsonl")
-    if gaps:
-        print(f"    vam: {len(gaps)} pages refused: {gaps[:20]}", flush=True)
-    if not late and len(gaps) <= 5:
-        (RAW / "vam.complete").write_text(time.strftime("%Y-%m-%d"))
-    print(f"    vam: {len(seen):,} records ({got:,} read){' (stopped at the time limit)' if late else ''}", flush=True)
+    plan = _load_progress("vam").get("plan") or slices(-3000, 2030)
+    _run_slices("vam", plan, read_slice, "systemNumber", workers=6)
 
 
 def vam():
@@ -632,11 +677,6 @@ def vam():
 LOC = "https://www.loc.gov/photos/"
 
 
-# Page-by-page APIs stop here so their download job ends inside GitHub's six-hour limit.
-# A download that finishes in time leaves a "<id>.complete" marker and is reused for a year.
-DEADLINE = time.time() + float(os.environ.get("ART_INDEX_FETCH_HOURS", "5.5")) * 3600
-
-
 def _loc_get(params):
     url = LOC + "?" + urllib.parse.urlencode({"fo": "json", "fa": "online-format:image", "at": "results,pagination", **params})
     for attempt in range(5):
@@ -653,9 +693,7 @@ def _loc_get(params):
 
 def loc_fetch(download):
     """The API answers at most 100,000 results per question, so ask one stretch of years at a time
-    (plus one undated pass), four questions side by side."""
-    from concurrent.futures import ThreadPoolExecutor
-
+    (plus one undated pass), four questions side by side. Resumes from data/raw/loc.progress.json."""
     def count(lo, hi):
         d = _loc_get({"c": 1, "dates": f"{lo}/{hi}"})
         return ((d or {}).get("pagination") or {}).get("of", 0)
@@ -665,66 +703,39 @@ def loc_fetch(download):
         if n == 0:
             return []
         if n <= 95000 or lo >= hi:
-            return [(lo, hi, n)]
+            return [[lo, hi]]
         mid = (lo + hi) // 2
         return slices(lo, mid) + slices(mid + 1, hi)
 
-    late, gaps = [], []
-    plan = [None] + slices(1400, 2030)
-    print(f"    loc: {len(plan)} slices", flush=True)
-
-    def run(i, sl):
-        part = RAW / f"loc.part{i}"
-        got, misses = 0, 0
+    def read_slice(sl, part, gaps):
+        misses = 0
         with open(part, "w", encoding="utf-8") as f:
             for page in range(1, 101):
                 if time.time() > DEADLINE:
-                    print(f"    loc slice {sl} stopped at the time limit", flush=True)
-                    late.append(sl)
-                    break
+                    return False
                 params = {"c": 1000, "sp": page}
                 if sl:
                     params["dates"] = f"{sl[0]}/{sl[1]}"
                 data = _loc_get(params)
                 if data is None:
                     # The server sometimes refuses a page outright; skip it, note the gap, carry on.
-                    gaps.append((sl, page))
+                    gaps.append((_slice_key(sl), page))
                     misses += 1
                     if misses >= 3:
-                        break
+                        return True
                     continue
                 misses = 0
                 if not data.get("results"):
-                    break
+                    return True
                 for it in data["results"]:
                     f.write(json.dumps(it, ensure_ascii=False) + "\n")
-                    got += 1
                 if not (data.get("pagination") or {}).get("next"):
-                    break
+                    return True
                 time.sleep(3)
-        return got
+        return True
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        got = sum(pool.map(run, range(len(plan)), plan))
-    seen, n = set(), 0
-    with open(RAW / "loc.part", "w", encoding="utf-8") as out:
-        for i in range(len(plan)):
-            part = RAW / f"loc.part{i}"
-            with open(part, encoding="utf-8") as f:
-                for line in f:
-                    key = json.loads(line).get("id")
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    out.write(line)
-                    n += 1
-            part.unlink()
-    os.replace(RAW / "loc.part", RAW / "loc.jsonl")
-    if gaps:
-        print(f"    loc: {len(gaps)} pages refused by the server: {gaps[:20]}", flush=True)
-    if not late and len(gaps) <= 5:
-        (RAW / "loc.complete").write_text(time.strftime("%Y-%m-%d"))
-    print(f"    loc: {n:,} unique records ({got:,} fetched)", flush=True)
+    plan = _load_progress("loc").get("plan") or ([None] + slices(1400, 2030))
+    _run_slices("loc", plan, read_slice, "id", workers=4)
 
 
 def loc():
