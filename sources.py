@@ -480,20 +480,21 @@ def nypl():
 def smk_fetch(download):
     out = RAW / "smk.jsonl"
     tmp = RAW / "smk.part"
-    offset, rows, total = 0, 2000, None
+    offset, rows, total = 0, 1000, None
     with open(tmp, "w", encoding="utf-8") as f:
         while total is None or offset < total:
             url = f"https://api.smk.dk/api/v1/art/search/?keys=*&offset={offset}&rows={rows}&lang=en"
-            for attempt in range(4):
+            for attempt in range(8):
                 try:
-                    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "art-index"}), timeout=180) as r:
-                        page = json.load(r)
+                    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "art-index (github.com/arnavgo1998/art-index)"}),
+                                                timeout=240) as r:
+                        page = json.loads(r.read())
                     break
-                except Exception as e:  # noqa: BLE001
-                    if attempt == 3:
+                except Exception as e:  # noqa: BLE001  (the server sometimes cuts a large answer short)
+                    if attempt == 7:
                         raise
                     print(f"    smk retry {offset}: {e}", flush=True)
-                    time.sleep(10)
+                    time.sleep(15 * (attempt + 1))
             total = page.get("found", 0)
             items = page.get("items") or []
             if not items:
@@ -771,7 +772,8 @@ def wikidata():
 MDS = "https://api.museumdata.uk/api/v1/extract"
 CODE_NAMES = {}          # museum code -> name, for codes a single source creates (filled while parsing)
 MDS_SKIP = {"Fitzwilliam Museum"}            # already in art-index from its own data
-MDS_CODES = {"Victoria and Albert Museum": "vam"}   # the V&A comes through MDS (its own API is too slow)
+MDS_CODES = {"Victoria and Albert Museum": "vam", "National Museums Northern Ireland": "uk-nmni",
+             "Government Art Collection": "uk-gac"}   # the V&A comes through MDS (its own API is too slow)
 _IMG = re.compile(r"\.(jpe?g|png|tiff?|gif|webp)(\?|$)|/iiif/|default\.jpg|framemark|/media/|/images?/", re.I)
 
 
@@ -854,7 +856,8 @@ def mds_fetch(download):
 def _slug(name):
     words = re.sub(r"[^a-z0-9 ]", "", (name or "").lower().replace("&", "and")).split()
     words = [w for w in words if w not in ("the", "of", "and", "museum", "museums")] or words
-    return "uk-" + "-".join(words[:3])[:24]
+    slug = "uk-" + "-".join(words[:3])
+    return slug if len(slug) <= 28 else slug[:28].rsplit("-", 1)[0]
 
 
 def mds():
