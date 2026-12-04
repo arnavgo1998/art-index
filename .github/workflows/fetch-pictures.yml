@@ -1,6 +1,7 @@
 name: Fetch pictures
 
-# Downloads a few pictures (for cover mock-ups) and keeps them as a workflow artifact for 3 days.
+# Downloads a few public-domain pictures (for cover mock-ups) onto the scratch branch "pictures",
+# replacing whatever was there.
 on:
   workflow_dispatch:
     inputs:
@@ -8,14 +9,21 @@ on:
         description: "Space-separated name=URL or name=met:ID"
         required: true
 
+permissions:
+  contents: write
+
 jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: python3 tools/fetch_pictures.py ${{ github.event.inputs.items }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pictures
-          path: out/
-          retention-days: 3
+      - name: Put them on the scratch branch
+        run: |
+          cd out
+          git init -q -b pictures
+          git config user.name "art-index-bot"
+          git config user.email "art-index-bot@users.noreply.github.com"
+          git add -A
+          git commit -qm "Pictures for cover mock-ups"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" pictures
