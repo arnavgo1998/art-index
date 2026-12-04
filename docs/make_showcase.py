@@ -84,6 +84,9 @@ def fit(d, text, f, width):
 
 def short(rec):
     artist = (rec.get("artist") or "").split(";")[0].split("(")[0].strip()
+    for role in (", artist", ", maker", ", designer", ", author", ", printer", ", publisher", ", engraver", ", manufacturer"):
+        if artist.lower().endswith(role):
+            artist = artist[: -len(role)].strip()
     if ", " in artist:
         last, first = artist.split(", ", 1)
         # "Rijn, Rembrandt van" -> "Rembrandt van Rijn"; "Homer, American, 1836" stays "Homer"
@@ -128,7 +131,7 @@ def strip(query, opts, n=5):
     rows = json.loads(art("search", query, *opts, "--limit", "40", "--json"))
     picked, seen = [], set()
     for r in rows:
-        key = "".join(ch for ch in (r["title"] or "").lower() if ch.isalnum())[:20]
+        key = "".join(ch for ch in (r["title"] or "").lower() if ch.isalnum())[:16]
         if key in seen:
             continue
         try:
