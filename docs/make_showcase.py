@@ -18,7 +18,7 @@ DOCS = ROOT / "docs"
 FONTS = DOCS / "fonts"
 CACHE = DOCS / ".cache"
 INK, PAPER, MUTED, ACCENT = (24, 23, 26), (246, 241, 232), (110, 104, 98), (233, 106, 40)
-UA = {"User-Agent": "art-index showcase (github.com/arnavgo1998/art-index)"}
+UA = {"User-Agent": "art-index showcase (github.com/arnavgo1998/art-index)", "AIC-User-Agent": "art-index (github.com/arnavgo1998/art-index)"}
 NAMES = {"met": "The Met", "nga": "National Gallery of Art", "cma": "Cleveland Museum of Art", "walters": "The Walters",
          "fsg": "Freer Gallery, Smithsonian", "npg": "National Portrait Gallery", "saam": "Smithsonian American Art",
          "chndm": "Cooper Hewitt", "nmafa": "National Museum of African Art", "fitz": "The Fitzwilliam", "aic": "Art Institute of Chicago",
