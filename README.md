@@ -1,7 +1,7 @@
 <h1 align="center">art-index</h1>
 
 <p align="center">
-  <b>Four million artworks from 27 museums and libraries, in one file you can search on your own laptop.</b><br>
+  <b>Nearly five million artworks from 29 museums and libraries, in one file you can search on your own laptop.</b><br>
   The Met, MoMA, the National Gallery of Art, the Smithsonian, Cleveland, the Fitzwilliam, Tate and more,<br>
   merged from their open data and refreshed every year.
 </p>
@@ -13,21 +13,21 @@
   <img alt="Data: the museums' open data, mostly CC0" src="https://img.shields.io/badge/data-mostly%20CC0-6b8f71">
 </p>
 
-<p align="center"><img src="docs/hero.jpg" alt="A mosaic of public-domain artworks found with art-index: Hokusai, Vermeer, a ragamala painting, Whistler, Bruegel, Rembrandt, a Cooper Hewitt wallpaper design, Van Gogh and more" width="100%"></p>
+<p align="center"><img src="docs/hero.jpg" alt="A mosaic of public-domain artworks found with art-index: Hokusai, Vermeer's Milkmaid, Rembrandt's Night Watch, Seurat, Hammershøi, Caillebotte, Monet, a ragamala painting, Whistler, Bruegel, Rembrandt, a Cooper Hewitt wallpaper design, Van Gogh and more" width="100%"></p>
 
 ---
 
 ## What it is
 
-Many of the world's great museums give their entire catalogue away for free. **art-index collects 27 of those catalogues and merges them into a single search engine that runs on your own computer.**
+Many of the world's great museums give their entire catalogue away for free. **art-index collects 29 of those catalogues and merges them into a single search engine that runs on your own computer.**
 
-You download one file (about 600 MB), and then you can ask it anything: *storm scenes painted before 1850*, *ragamala paintings with pictures*, *public-domain portraits of card players*. You get answers from every museum at once, in a fraction of a second, with no account, no API key and no waiting. When you find a work you love, one more command downloads its picture from the museum.
+You download one file (about 930 MB), and then you can ask it anything: *storm scenes painted before 1850*, *ragamala paintings with pictures*, *public-domain portraits of card players*. You get answers from every museum at once, in a fraction of a second, with no account, no API key and no waiting. When you find a work you love, one more command downloads its picture from the museum.
 
 Think of it as every museum's card catalogue, merged into one drawer you can carry around.
 
 | | |
 |---|---|
-| **4,058,747** artworks | **2,583,107** with a picture you can download |
+| **4,776,750** artworks | **3,301,075** with a picture you can download |
 | **27** museums and libraries in the US, UK, the Netherlands, Denmark, Finland and Hong Kong, plus paintings worldwide via Wikidata | refreshed automatically **every January**, and whenever a museum is added |
 | **one** SQLite file | **zero** dependencies beyond Python |
 
@@ -43,7 +43,7 @@ Finding *the* right picture used to mean asking each museum separately, one ques
 
 ```bash
 git clone https://github.com/arnavgo1998/art-index && cd art-index
-python3 art.py get --pictures                    # about 600 MB: every work with a downloadable picture
+python3 art.py get --pictures                    # about 930 MB: every work with a downloadable picture
 python3 art.py search "card players" --images
 ```
 
@@ -68,6 +68,10 @@ python3 art.py image met:435868 cezanne.jpg    # downloads the picture from the 
 <p align="center"><img src="docs/search-storm.jpg" alt="Results for the search 'storm': public-domain storm scenes with pictures" width="100%"></p>
 <p align="center"><img src="docs/search-raga.jpg" alt="Results for the search 'raga': ragamala paintings from 1550 to 1850" width="100%"></p>
 <p align="center"><img src="docs/search-night-ocean.jpg" alt="Results for the search 'night ocean': nocturnes and sea paintings" width="100%"></p>
+<p align="center"><img src="docs/search-copenhagen.jpg" alt="Results for the search 'copenhagen': Danish Golden Age paintings from SMK and the Met" width="100%"></p>
+<p align="center"><img src="docs/search-winter-skating.jpg" alt="Results for the search 'winter skating': skating scenes by Winslow Homer, Currier and Ives and others" width="100%"></p>
+<p align="center"><img src="docs/search-moon.jpg" alt="Results for the search 'moon': Caspar David Friedrich, a Korean moon jar and more" width="100%"></p>
+<p align="center"><img src="docs/search-tulip.jpg" alt="Results for the search 'tulip': tulip paintings, textiles and vases" width="100%"></p>
 
 A few more, all real results from the current index:
 
@@ -113,7 +117,9 @@ Queries use [SQLite FTS5 syntax](https://www.sqlite.org/fts5.html#full_text_quer
 | `wikidata` | Paintings with pictures from collections worldwide, via Wikidata (museums already here are left out) |
 | `smk` | SMK, National Gallery of Denmark, Copenhagen |
 | `nypl` | The New York Public Library (its public-domain release) |
-| `vam` | Victoria and Albert Museum, London (works with pictures) |
+| `vam` | Victoria and Albert Museum, London (works with pictures, via the UK's Museum Data Service) |
+| `uk-nmni` | National Museums Northern Ireland (via the Museum Data Service) |
+| `uk-gac` | Government Art Collection, UK (via the Museum Data Service) |
 | `fitz` | The Fitzwilliam Museum, Cambridge |
 | `moma` | The Museum of Modern Art, New York |
 | `nga` | National Gallery of Art, Washington |
@@ -141,12 +147,12 @@ Exact counts for the latest build are in [`build-report.md`](build-report.md).
 
 ## How it works
 
-<p align="center"><img src="docs/how-it-works.png" alt="27 collections' open data, then a yearly build that reads each format into one SQLite file, then you search it with art.py" width="100%"></p>
+<p align="center"><img src="docs/how-it-works.png" alt="29 collections' open data, then a yearly build that reads each format into one SQLite file, then you search it with art.py" width="100%"></p>
 
 Each museum publishes its data its own way: one big spreadsheet, a cloud bucket, a folder of 200,000 small files. `sources.py` holds a short reader for each, which turns every record into the same 23 fields. `build_index.py` puts them all into SQLite with a full-text search index. A GitHub Action runs it every January (and by hand whenever a museum is added) and publishes two files as a [release](https://github.com/arnavgo1998/art-index/releases/latest):
 
-- **`art-index-pictures.sqlite.gz`** (about 600 MB, `art.py get --pictures`): works with a downloadable picture. Best for finding images.
-- **`art-index.sqlite.gz`** (about 870 MB, `art.py get`): everything, including works with no picture online.
+- **`art-index-pictures.sqlite.gz`** (about 930 MB, `art.py get --pictures`): works with a downloadable picture. Best for finding images.
+- **`art-index.sqlite.gz`** (about 1.2 GB, `art.py get`): everything, including works with no picture online.
 
 Pictures are never copied into the index. They come straight from each museum when you ask for one. Where a museum offers IIIF (the National Gallery, the Fitzwilliam), you can request any size. For the Met and Chicago, `art.py image` makes one call to the museum for that one work.
 
@@ -189,7 +195,7 @@ Adding a museum takes one entry at the bottom of `sources.py`: where its files a
 
 ## Rights and thanks
 
-- **The data belongs to the museums.** Almost all of them publish their catalogue under [CC0](https://creativecommons.org/publicdomain/zero/1.0/), free for any use. The Art Institute of Chicago and the Walters set their terms in their own repositories; Chicago's descriptions are CC BY. The V&A's data is free for non-commercial use, the Library of Congress marks rights item by item, and Wikidata is CC0 (its pictures sit on Wikimedia Commons, each with its own licence). Please credit the museum when you use a record; `credit` and `page_url` are there for that.
+- **The data belongs to the museums.** Almost all of them publish their catalogue under [CC0](https://creativecommons.org/publicdomain/zero/1.0/), free for any use. The Art Institute of Chicago and the Walters set their terms in their own repositories; Chicago's descriptions are CC BY. The V&A's records come through the UK's [Museum Data Service](https://museumdata.uk), each under its museum's licence (the V&A's are CC BY-NC), the Library of Congress marks rights item by item, and Wikidata is CC0 (its pictures sit on Wikimedia Commons, each with its own licence). Please credit the museum when you use a record; `credit` and `page_url` are there for that.
 - **Pictures have their own terms,** set by each museum. `public_domain` marks the ones released as open access. Most of MoMA's, Tate's, the Whitney's and the Fitzwilliam's pictures, and the V&A's, are in copyright or limited to non-commercial use. Every artwork shown on this page is in the public domain.
 - **The code** here is MIT-licensed.
 

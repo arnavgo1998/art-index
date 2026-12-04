@@ -21,7 +21,7 @@ SHORT = {
     "npg": "Smithsonian: Portrait Gallery", "fsg": "Smithsonian: Asian Art", "hmsg": "Smithsonian: Hirshhorn",
     "nmafa": "Smithsonian: African Art", "rijks": "Rijksmuseum, Amsterdam", "loc": "Library of Congress",
     "wikidata": "Wikidata: paintings worldwide", "smk": "SMK, Copenhagen", "nypl": "New York Public Library",
-    "vam": "V&A, London",
+    "vam": "V&A, London", "uk-nmni": "National Museums NI", "uk-gac": "Government Art Collection, UK",
 }
 # Pictures fetched with one call to the museum (not stored as links), counted as pictures in the chart.
 FETCHED = {"met"}
@@ -126,5 +126,5 @@ if __name__ == "__main__":
     total, rows = report()
     whats_inside(total, rows)
     full, pics = (sys.argv[1:3] + ["", ""])[:2]
-    how_it_works(len(rows), (full or "870 MB", pics or "600 MB"))
+    how_it_works(len(rows), (full or "1.2 GB", pics or "930 MB"))
     print(f"{total:,} works, {len(rows)} collections")

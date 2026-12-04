@@ -21,17 +21,24 @@ INK, PAPER, MUTED, ACCENT = (24, 23, 26), (246, 241, 232), (110, 104, 98), (233,
 UA = {"User-Agent": "art-index showcase (github.com/arnavgo1998/art-index)"}
 NAMES = {"met": "The Met", "nga": "National Gallery of Art", "cma": "Cleveland Museum of Art", "walters": "The Walters",
          "fsg": "Freer Gallery, Smithsonian", "npg": "National Portrait Gallery", "saam": "Smithsonian American Art",
-         "chndm": "Cooper Hewitt", "nmafa": "National Museum of African Art", "fitz": "The Fitzwilliam", "aic": "Art Institute of Chicago"}
+         "chndm": "Cooper Hewitt", "nmafa": "National Museum of African Art", "fitz": "The Fitzwilliam", "aic": "Art Institute of Chicago",
+         "rijks": "Rijksmuseum", "nypl": "New York Public Library", "smk": "SMK, Copenhagen", "loc": "Library of Congress",
+         "wikidata": "via Wikidata", "vam": "V&A", "moma": "MoMA", "tate": "Tate", "mia": "Minneapolis Institute of Art"}
 
 # The mosaic: one strong public-domain work from across the museums.
-HERO = ["met:45434", "nga:1236", "cma:136959", "si:fsg_F1906.103a-b", "met:435809", "nga:9857",
-        "si:chndm_1940-120-30", "met:437980", "walters:16763", "cma:136510", "si:nmafa_2005-6-189", "met:435868",
-        "si:fsg_F1911.32a-b", "cma:74228", "met:459052", "si:npg_NPG.80.140"]
+HERO = ["met:45434", "rijks:SK-A-2344", "nga:1236", "aic:27992", "cma:136959", "si:fsg_F1906.103a-b", "smk:KMS3696", "met:435809",
+        "rijks:SK-C-5", "nga:9857", "si:chndm_1940-120-30", "aic:20684", "met:437980", "walters:16763", "rijks:SK-A-3262",
+        "cma:136510", "nypl:b8d20d90-cd89-0132-ef86-58d385a7bbd0", "si:nmafa_2005-6-189", "aic:16568", "met:435868",
+        "si:fsg_F1911.32a-b", "smk:KKS1195", "cma:74228", "met:459052", "si:npg_NPG.80.140"]
 
 # Searches shown as results strips: (query, extra options).
 SEARCHES = [("storm", ["--images", "--pd"]),
             ("raga", ["--images", "--pd", "--from", "1550", "--to", "1850"]),
-            ("night ocean", ["--images", "--pd"])]
+            ("night ocean", ["--images", "--pd"]),
+            ("copenhagen", ["--images", "--pd"]),
+            ("winter skating", ["--images", "--pd"]),
+            ("moon", ["--images", "--pd"]),
+            ("tulip", ["--images", "--pd"])]
 
 
 def font(name, size, weight=None):
@@ -82,7 +89,7 @@ def short(rec):
 
 
 def hero():
-    cols, rows, gap = 8, 2, 6
+    cols, rows, gap = 8, 3, 6
     W = 1800
     tw = (W - gap * (cols + 1)) // cols
     th = int(tw * 1.25)
