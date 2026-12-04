@@ -28,7 +28,7 @@ NAMES = {"met": "The Met", "nga": "National Gallery of Art", "cma": "Cleveland M
 # The mosaic: one strong public-domain work from across the museums.
 HERO = ["met:45434", "rijks:SK-A-2344", "nga:1236", "aic:27992", "cma:136959", "si:fsg_F1906.103a-b", "smk:KMS3696", "met:435809",
         "rijks:SK-C-5", "nga:9857", "si:chndm_1940-120-30", "aic:20684", "met:437980", "walters:16763", "rijks:SK-A-3262",
-        "cma:136510", "nypl:b8d20d90-cd89-0132-ef86-58d385a7bbd0", "si:nmafa_2005-6-189", "aic:16568", "met:435868",
+        "cma:136510", "nypl:b8d20d90-cd89-0132-ef86-58d385a7bbd0", "si:nmafa_2005-6-189", "rijks:SK-A-4", "met:435868",
         "si:fsg_F1911.32a-b", "smk:KKS1195", "cma:74228", "met:459052", "si:npg_NPG.80.140"]
 
 # Searches shown as results strips: (query, extra options).
@@ -83,7 +83,11 @@ def fit(d, text, f, width):
 
 
 def short(rec):
-    artist = (rec.get("artist") or "").split(";")[0].split(",")[0].split("(")[0].strip()
+    artist = (rec.get("artist") or "").split(";")[0].split("(")[0].strip()
+    if ", " in artist:
+        last, first = artist.split(", ", 1)
+        # "Rijn, Rembrandt van" -> "Rembrandt van Rijn"; "Homer, American, 1836" stays "Homer"
+        artist = f"{first} {last}" if len(first.split()) <= 3 and not any(ch.isdigit() for ch in first) else last
     museum = NAMES.get(rec["museum"], rec["museum"])
     return artist, museum
 
@@ -124,7 +128,7 @@ def strip(query, opts, n=5):
     rows = json.loads(art("search", query, *opts, "--limit", "40", "--json"))
     picked, seen = [], set()
     for r in rows:
-        key = (r["title"] or "")[:24].lower()
+        key = "".join(ch for ch in (r["title"] or "").lower() if ch.isalnum())[:20]
         if key in seen:
             continue
         try:
@@ -151,7 +155,8 @@ def strip(query, opts, n=5):
         artist, museum = short(r)
         ty = 90 + th + 14
         tf, sf = font("Lora.ttf", 21, "Bold"), font("Inter.ttf", 17)
-        d.text((x, ty), fit(d, r["title"] or "Untitled", tf, tw - 6), font=tf, fill=INK)
+        title = (r["title"] or "Untitled").split(" / ")[-1]   # the Met gives "Korean / Chinese / English"
+        d.text((x, ty), fit(d, title, tf, tw - 6), font=tf, fill=INK)
         d.text((x, ty + 30), fit(d, ", ".join(v for v in (artist, r.get("date")) if v), sf, tw - 6), font=sf, fill=MUTED)
         d.text((x, ty + 54), museum, font=font("Inter.ttf", 16, "SemiBold"), fill=ACCENT)
     name = "search-" + query.replace(" ", "-") + ".jpg"
