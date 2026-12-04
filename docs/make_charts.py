@@ -41,7 +41,7 @@ def report():
     text = (ROOT / "build-report.md").read_text()
     total = int(re.search(r"([\d,]+) records\.", text).group(1).replace(",", ""))
     rows = []
-    for name, code, rec, img in re.findall(r"^\| (.+?) \(`(\w+)`\) \| ([\d,]+) \| ([\d,]+) \|", text, re.M):
+    for name, code, rec, img in re.findall(r"^\| (.+?) \(`([\w-]+)`\) \| ([\d,]+) \| ([\d,]+) \|", text, re.M):
         rows.append((code, int(rec.replace(",", "")), int(img.replace(",", ""))))
     return total, rows
 
