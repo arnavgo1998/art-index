@@ -22,6 +22,7 @@ import json
 import shutil
 import sqlite3
 import sys
+import time
 import textwrap
 import urllib.request
 from pathlib import Path
@@ -44,8 +45,34 @@ def cmd_get(a):
     tmp = Path(str(DB) + ".gz.part")
     print(f"Downloading {a.url or (PICS_URL if a.pictures else URL)} ...", file=sys.stderr)
     url = a.url or (PICS_URL if a.pictures else URL)
-    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=900) as r, open(tmp, "wb") as f:
-        shutil.copyfileobj(r, f, 1 << 20)
+    # The file is large (around 1 GB), and a long download can be cut off part-way, so pick up where it
+    # stopped (an HTTP Range request) until the whole file is here.
+    tmp.unlink(missing_ok=True)
+    total = None
+    for attempt in range(8):
+        have = tmp.stat().st_size if tmp.exists() else 0
+        if total is not None and have >= total:
+            break
+        headers = dict(UA, **({"Range": f"bytes={have}-"} if have else {}))
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=300) as r:
+                if have and r.status != 206:          # server ignored the range: start over
+                    have = 0
+                    tmp.unlink(missing_ok=True)
+                length = r.headers.get("Content-Length")
+                if total is None and length:
+                    total = have + int(length)
+                with open(tmp, "ab") as f:
+                    shutil.copyfileobj(r, f, 1 << 20)
+        except Exception as e:  # noqa: BLE001
+            print(f"  download interrupted ({e}); resuming", file=sys.stderr)
+            time.sleep(5 * (attempt + 1))
+            continue
+        if total is None or tmp.stat().st_size >= total:
+            break
+        print(f"  got {tmp.stat().st_size:,} of {total:,} bytes; resuming", file=sys.stderr)
+    else:
+        sys.exit("The download kept failing; try again later.")
     with gzip.open(tmp, "rb") as src, open(str(DB) + ".part", "wb") as dst:
         shutil.copyfileobj(src, dst, 1 << 20)
     Path(str(DB) + ".part").replace(DB)
